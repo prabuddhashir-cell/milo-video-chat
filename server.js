@@ -2,6 +2,36 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const FREE_MS = 120000, users = new Map(), blocked = new Set();
 let waiting = [];
+// Render ke Environment mein set karo. Code yahan mat likhna.
+const INVITE = process.env.INVITE_CODE, ADMIN = process.env.ADMIN_KEY;
+const reports = [], banned = new Set();
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+function login(req) {
+  const t = Buffer.from(String(req.headers.authorization || '').split(' ')[1] || '', 'base64').toString();
+  const i = t.indexOf(':');
+  return { name: t.slice(0, i).trim().slice(0, 30), pass: t.slice(i + 1) };
+}
+function ask(res, realm) {
+  res.writeHead(401, { 'WWW-Authenticate': `Basic realm="${realm}", charset="UTF-8"`, 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Login zaroori hai');
+}
+function admin(req, res, url) {
+  if (!ADMIN) { res.writeHead(404); return res.end('ADMIN_KEY set nahi hai'); }
+  if (login(req).pass !== ADMIN) return ask(res, 'Milo Admin');
+  if (req.method === 'POST') {
+    if (req.headers['sec-fetch-site'] !== 'same-origin') { res.writeHead(403); return res.end(); }
+    const r = reports[Number(url.searchParams.get('n'))];
+    if (r) {
+      banned.add(r.uid); if (r.name) banned.add(r.name.toLowerCase());
+      for (const u of users.values()) if (u.uid === r.uid) end(u, 'ban');
+    }
+    res.writeHead(303, { Location: '/admin' }); return res.end();
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end('<meta name="viewport" content="width=device-width"><h1>Milo Admin</h1><p>Online: ' + users.size + '</p>' +
+    (reports.map((r, n) => `<p>${esc(r.time)}<br>${esc(r.by)} ne <b>${esc(r.name)}</b> ko report kiya
+    ${banned.has(r.uid) ? '(banned)' : `<form method="post" action="/admin/ban?n=${n}"><button>Ban karo</button></form>`}`).join('') || '<p>Koi report nahi'));
+}
 const send = (u, m) => u && u.res.write(`data: ${JSON.stringify(m)}\n\n`);
 const key = (a, b) => [a, b].sort().join('|');
 
@@ -17,6 +47,7 @@ function end(u, reason) {
 
 function find(u) {
   end(u, 'next');
+  if (banned.has(u.uid) || banned.has(u.name.toLowerCase())) return send(u, { type: 'end', reason: 'ban' });
   const p = waiting.find(x => x.uid !== u.uid && !blocked.has(key(x.uid, u.uid)));
   if (!p) { waiting.push(u); return send(u, { type: 'wait' }); }
   waiting = waiting.filter(x => x !== p);
@@ -29,9 +60,12 @@ function find(u) {
 
 http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/admin')) return admin(req, res, url);
+  const who = login(req);
+  if (INVITE && !(who.name && (who.pass === INVITE || (ADMIN && who.pass === ADMIN)))) return ask(res, 'Milo');
   if (url.pathname === '/events') {
     const id = crypto.randomUUID();
-    const u = { res, uid: String(url.searchParams.get('uid')).slice(0, 64), peer: null };
+    const u = { res, uid: String(url.searchParams.get('uid')).slice(0, 64), peer: null, name: who.name };
     users.set(id, u);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     send(u, { type: 'hello', id });
@@ -52,6 +86,8 @@ http.createServer((req, res) => {
         if (m.type === 'signal' && u.peer && m.match === u.match) send(u.peer, { type: 'signal', match: u.match, data: m.data });
         if (m.type === 'report' && u.peer) {
           console.log('REPORT', new Date().toISOString(), u.uid, '->', u.peer.uid);
+          reports.push({ time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }), by: u.name, name: u.peer.name, uid: u.peer.uid });
+          if (reports.length > 200) reports.shift();
           blocked.add(key(u.uid, u.peer.uid));
           end(u, 'report');
         }

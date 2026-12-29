@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Milo</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:420px;margin:auto;padding:16px;background:#121128;color:#fff}
+video{width:100%;border-radius:18px;background:#1e1c40;aspect-ratio:4/3;margin-bottom:8px}
+button{font:inherit;width:100%;padding:12px;margin:4px 0;border:0;border-radius:99px;background:#6f5ff5;color:#fff}
+</style>
+<h1>Milo</h1>
+<label><input type="checkbox" id="age"> Main 18 saal ya usse bada hoon</label>
+<p id="status">Connect dabao</p>
+<video id="remote" autoplay playsinline></video>
+<video id="local" autoplay playsinline muted></video>
+<button id="go">Connect / Next</button>
+<button id="report">Report aur block</button>
+<button id="stop">Call band karo</button>
+<script>
+const $ = i => document.getElementById(i);
+let id, pc, stream, match, clock, chain = Promise.resolve(), sending = Promise.resolve();
+let uid; try { uid = localStorage.uid || (localStorage.uid = crypto.randomUUID()); } catch { uid = String(Math.random()); }
+const post = m => sending = sending.then(() => fetch('/msg', { method: 'POST', body: JSON.stringify({ id, ...m }) })).catch(() => {});
+const say = t => $('status').textContent = t;
+function close() { clearInterval(clock); if (pc) pc.close(); pc = null; match = null; $('remote').srcObject = null; }
+async function handle(m) {
+  if (m.type === 'hello') id = m.id;
+  if (m.type === 'wait') say('Kisi ka intezaar hai...');
+  if (m.type === 'end') { close(); say(m.reason === 'time' ? '2 minute free time khatam. Coins jaldi aayenge.' : 'Call khatam. Connect dabao.'); }
+  if (m.type === 'match') {
+    close(); match = m.match;
+    const stopAt = Date.now() + m.ms;
+    clock = setInterval(() => say('Free time: ' + Math.max(0, Math.round((stopAt - Date.now()) / 1000)) + ' second'), 500);
+    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    stream.getTracks().forEach(t => pc.addTrack(t, stream));
+    pc.ontrack = e => $('remote').srcObject = e.streams[0];
+    pc.onicecandidate = e => e.candidate && post({ type: 'signal', match: m.match, data: { ice: e.candidate } });
+    if (m.caller) { await pc.setLocalDescription(); post({ type: 'signal', match, data: { sdp: pc.localDescription } }); }
+  }
+  if (m.type === 'signal' && pc && m.match === match) {
+    if (m.data.ice) return pc.addIceCandidate(m.data.ice);
+    await pc.setRemoteDescription(m.data.sdp);
+    if (m.data.sdp.type === 'offer') { await pc.setLocalDescription(); post({ type: 'signal', match, data: { sdp: pc.localDescription } }); }
+  }
+}
+new EventSource('/events?uid=' + uid).onmessage = e => chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+$('go').onclick = async () => {
+  if (!$('age').checked) return say('Pehle 18+ tick karo');
+  try { stream = stream || await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
+  catch { return say('Camera aur mic ki permission do'); }
+  $('local').srcObject = stream;
+  post({ type: 'find' });
+};
+$('report').onclick = () => post({ type: 'report' });
+$('stop').onclick = () => post({ type: 'stop' });
+</script>

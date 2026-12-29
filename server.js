@@ -28,8 +28,8 @@ button:disabled{opacity:.5}#msg{min-height:1.4em;margin-bottom:0;font-weight:600
 <main><p style="margin:0">Random video call</p>
 <h1>Milo</h1><p>Aage badhne ke liye mobile number verify karein.</p><label><input type="checkbox" id="age"> Main 18 saal ya usse bada hoon</label>
 ${INVITE ? '<label>Invite code<input id="code"></label>' : ''}
-<label>Aapka naam<input id="name" maxlength="30"></label><label>Mobile number<input id="phone" inputmode="numeric" maxlength="10" placeholder="10 digit"></label>
-<button id="get">OTP bhejo</button><div id="cap"></div><label>OTP<input id="otp" inputmode="numeric" maxlength="6"></label><button id="check">Verify karo</button>
+<label>Mobile number<input id="phone" inputmode="numeric" maxlength="10" placeholder="10 digit"></label>
+<button id="get">OTP bhejo</button><div id="cap"></div><div id="step2" hidden><label>OTP<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label><button id="check">Verify karo</button></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script>
@@ -43,7 +43,7 @@ $('get').onclick = async () => {
   $('get').disabled = true;
   try {
     cap = cap || new firebase.auth.RecaptchaVerifier('cap', { size: 'invisible' });
-    sent = await firebase.auth().signInWithPhoneNumber('+91' + n, cap); say('OTP bhej diya');
+    sent = await firebase.auth().signInWithPhoneNumber('+91' + n, cap); say('OTP bhej diya'); $('step2').hidden = false; $('otp').focus();
   } catch (e) { say('OTP nahi gaya: ' + e.code); }
   setTimeout(() => $('get').disabled = false, 30000);
 };
@@ -51,7 +51,7 @@ $('check').onclick = async () => {
   if (!sent) return say('Pehle OTP mangwayein');
   try {
     const c = await sent.confirm($('otp').value.trim());
-    done({ phone: await c.user.getIdToken(), name: $('name').value });
+    done({ phone: await c.user.getIdToken() });
   } catch (e) { say('OTP galat hai'); }
 };
 </script>

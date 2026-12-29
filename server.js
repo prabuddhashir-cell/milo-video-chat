@@ -3,7 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const FREE_MS = 120000, users = new Map(), blocked = new Set();
 let waiting = [];
 // Render ke Environment mein set karo. Code yahan mat likhna.
-const INVITE = process.env.INVITE_CODE, ADMIN = process.env.ADMIN_KEY;
+const ADMIN = process.env.ADMIN_KEY;
 const reports = [], banned = new Set();
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 function login(req) {
@@ -64,12 +64,10 @@ http.createServer((req, res) => {
   try { url = new URL(req.url, 'http://x'); }
   catch { res.writeHead(400); return res.end(); }
   if (url.pathname.startsWith('/admin')) return admin(req, res, url);
-  const who = login(req);
-  if (INVITE && !(who.name && (who.pass === INVITE || (ADMIN && who.pass === ADMIN)))) return ask(res, 'Milo');
   if (url.pathname === '/online') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(String(users.size)); }
   if (url.pathname === '/events') {
     const id = crypto.randomUUID();
-    const u = { res, uid: String(url.searchParams.get('uid')).slice(0, 64), peer: null, name: who.name };
+    const u = { res, uid: String(url.searchParams.get('uid')).slice(0, 64), peer: null, name: '' };
     users.set(id, u);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     send(u, { type: 'hello', id });
@@ -84,7 +82,7 @@ http.createServer((req, res) => {
       try {
         const m = JSON.parse(body), u = users.get(m.id);
         if (!u) { res.writeHead(404); return res.end(); }
-        if (m.type === 'find') find(u);
+        if (m.type === 'find') { if (m.name) u.name = String(m.name).trim().slice(0, 30); find(u); }
         if (m.type === 'stop') end(u, 'stop');
         if (m.type === 'chat' && u.peer && m.match === u.match) send(u.peer, { type: 'chat', match: u.match, text: String(m.text).slice(0, 300) });
         if (m.type === 'signal' && u.peer && m.match === u.match) send(u.peer, { type: 'signal', match: u.match, data: m.data });

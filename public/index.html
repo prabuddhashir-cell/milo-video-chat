@@ -2,6 +2,7 @@
 <html lang="hi-Latn">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="google-site-verification" content="faE0IxPI1eU0tQxk_yI1Wbgzxjq8FL7tDvGSsp33XxM" />
 <title>Milo</title>
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
@@ -47,6 +48,7 @@ h1{font-size:4.5rem;letter-spacing:-.05em;line-height:1;margin:0;color:#ffc43d}
 </section>
 <section id="call" hidden>
 <div id="stage"><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><div id="status"></div></div>
+<div class="row"><button id="more">+1 minute (10 coin)</button><div id="coins" style="flex:0 0 auto;align-self:center;font-weight:700"></div></div>
 <div id="log" aria-live="polite"></div>
 <div class="row"><input id="text" maxlength="300" placeholder="Message likho"><button id="send">Bhejo</button></div>
 <div class="row"><button id="mic">Mic on</button><button id="cam">Camera on</button><button class="bad" id="report">Report</button></div>
@@ -61,14 +63,22 @@ const post = m => sending = sending.then(() => fetch('/msg', { method: 'POST', b
 const say = t => $('status').textContent = t;
 function bubble(t, me) { const p = document.createElement('p'); p.textContent = t; if (me) p.className = 'me'; $('log').append(p); $('log').scrollTop = 1e9; }
 function close() { clearInterval(clock); if (pc) pc.close(); pc = null; match = null; $('remote').srcObject = null; }
+function startClock(ms) {
+  clearInterval(clock);
+  const stopAt = Date.now() + ms;
+  clock = setInterval(() => { const s = Math.max(0, Math.round((stopAt - Date.now()) / 1000)); say('Time ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')); }, 500);
+}
 async function handle(m) {
+  if (m.type === 'coins') $('coins').textContent = '🪙 ' + m.coins;
+  if (m.type === 'ask') bubble('Saamne wala 1 minute badhana chahta hai (uske coin katenge). Haan ke liye +1 minute dabao.');
+  if (m.type === 'nocoins') bubble('Coin khatam ho gaye.');
+  if (m.type === 'time' && m.match === match) { startClock(m.ms); bubble('1 minute badh gaya.'); }
   if (m.type === 'hello') { close(); id = m.id; }
   if (m.type === 'wait') say('Kisi ko dhoond rahe hain...');
-  if (m.type === 'end') { close(); say(m.reason === 'time' ? '2 minute free time khatam. Next dabao.' : 'Call khatam. Next dabao.'); }
+  if (m.type === 'end') { close(); say(m.reason === 'time' ? 'Time khatam. Next dabao.' : 'Call khatam. Next dabao.'); }
   if (m.type === 'match') {
     close(); match = m.match; $('log').textContent = '';
-    const stopAt = Date.now() + m.ms;
-    clock = setInterval(() => { const s = Math.max(0, Math.round((stopAt - Date.now()) / 1000)); say('Free time ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')); }, 500);
+    startClock(m.ms);
     pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     stream.getTracks().forEach(t => pc.addTrack(t, stream));
     pc.ontrack = e => $('remote').srcObject = e.streams[0];
@@ -101,6 +111,7 @@ $('text').onkeydown = e => { if (e.key === 'Enter') chat(); };
 function toggle(btn, track, name) { track.enabled = !track.enabled; btn.textContent = name + (track.enabled ? ' on' : ' off'); btn.classList.toggle('off', !track.enabled); }
 $('mic').onclick = () => toggle($('mic'), stream.getAudioTracks()[0], 'Mic');
 $('cam').onclick = () => toggle($('cam'), stream.getVideoTracks()[0], 'Camera');
+$('more').onclick = () => { if (match) post({ type: 'extend', match }); };
 $('next').onclick = () => post({ type: 'find', name: $('name').value });
 $('report').onclick = () => post({ type: 'report' });
 $('stop').onclick = () => post({ type: 'stop' });

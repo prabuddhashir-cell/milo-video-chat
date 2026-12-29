@@ -32,6 +32,10 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
     return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://milo-video-chat.onrender.com/</loc></url></urlset>');
   }
+  if (url.pathname === '/milo-share.png') {
+  res.writeHead(200, { 'Content-Type': 'image/png' });
+  return fs.createReadStream(path.join(__dirname, 'public', 'Milo Neon Random Video Chat Ad.png')).pipe(res);
+}
   if (url.pathname === '/online') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(String(users.size));

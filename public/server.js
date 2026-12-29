@@ -34,6 +34,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/milo-share.png') {
   res.writeHead(200, { 'Content-Type': 'image/png' });
+    console.log('MILO IMAGE SIZE:', fs.statSync(path.join(__dirname, 'public', 'Milo Neon Random Video Chat Ad.png')).size);
   return fs.createReadStream(path.join(__dirname, 'public', 'Milo Neon Random Video Chat Ad.png')).pipe(res);
 }
   if (url.pathname === '/online') {

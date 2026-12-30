@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const creators = require('./creators');
+const policies = require('./policies');
 const makeCalls = require('./calls');
 
 const FREE_MS = 120000;
@@ -420,6 +421,7 @@ http.createServer((req, res) => {
   }
 
   if (creators(req, res, url)) return;
+  if (policies(req, res, url)) return;
 
   // GOOGLE SITEMAP
   if (url.pathname === '/sitemap.xml') {

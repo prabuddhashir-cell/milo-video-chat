@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const creators = require('./creators');
 const makeCalls = require('./calls');
-
+const { db } = require('./calls');
 const FREE_MS = 120000;
 const users = new Map(), blocked = new Set();
 let waiting = [];

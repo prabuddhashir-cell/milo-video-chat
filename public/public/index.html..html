@@ -239,6 +239,13 @@ function show(screen) {
 }
 function fail(t) { $('err').textContent = $('homeerr').textContent = t; }
 function valid() {
+  $('name').addEventListener('input', () => {
+  localStorage.setItem('milo_name', $('name').value);
+});
+
+$('age').addEventListener('change', () => {
+  localStorage.setItem('milo_age', $('age').checked);
+});
   if (!$('name').value.trim()) return fail('Pehle apna naam likho');
   if (!$('age').checked) return fail('Pehle 18+ tick karo');
   return true;

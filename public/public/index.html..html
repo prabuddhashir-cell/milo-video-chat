@@ -114,6 +114,8 @@ const $ = i => document.getElementById(i);
 const live = location.hash.startsWith('#live=') ? location.hash.slice(6) : '';
 let want = null, id, pc, stream, match, clock, chain = Promise.resolve(), sending = Promise.resolve();
 let uid; try { uid = localStorage.uid || (localStorage.uid = crypto.randomUUID()); } catch { uid = String(Math.random()); }
+  let savedName = localStorage.getItem('milo_name') || '';
+let savedAge = localStorage.getItem('milo_age') === 'true';
 const post = m => sending = sending.then(() => fetch('/msg', { method: 'POST', body: JSON.stringify({ id, ...m }) })).catch(() => {});
 const say = t => $('status').textContent = t;
 function bubble(t, me) { const p = document.createElement('p'); p.textContent = t; if (me) p.className = 'me'; $('log').append(p); $('log').scrollTop = 1e9; }

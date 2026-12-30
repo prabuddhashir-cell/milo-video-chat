@@ -11,7 +11,218 @@ const ADMIN = process.env.ADMIN_KEY;
 const reports = [], banned = new Set();
 
 const SITE = 'https://milo-video-chat.onrender.com';
+// ---------------- USER AUTHENTICATION ----------------
 
+const authSessions = new Map();
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function validPassword(password, stored) {
+  try {
+    const [salt, hash] = stored.split(':');
+    const actual = Buffer.from(hashPassword(password, salt), 'hex');
+    const expected = Buffer.from(hash, 'hex');
+
+    return actual.length === expected.length &&
+      crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
+function getSession(req) {
+  const cookies = String(req.headers.cookie || '');
+  const match = cookies.match(/(?:^|;\s*)milo_session=([a-f0-9]+)/);
+
+  if (!match) return null;
+
+  const session = authSessions.get(match[1]);
+
+  if (!session || session.expires < Date.now()) {
+    authSessions.delete(match[1]);
+    return null;
+  }
+
+  return session;
+}
+
+function createSession(res, user) {
+  const token = crypto.randomBytes(32).toString('hex');
+
+  authSessions.set(token, {
+    id: user.id,
+    username: user.username,
+    expires: Date.now() + 7 * 24 * 60 * 60 * 1000
+  });
+
+  res.setHeader(
+    'Set-Cookie',
+    `milo_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`
+  );
+}
+
+// ---------------- AUTH API ----------------
+
+async function authRoute(req, res, url) {
+  const json = (status, data) => {
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store'
+    });
+    res.end(JSON.stringify(data));
+  };
+
+  if (url.pathname === '/auth/me' && req.method === 'GET') {
+    const session = getSession(req);
+
+    return json(200, session
+      ? { loggedIn: true, username: session.username }
+      : { loggedIn: false });
+  }
+
+  if (url.pathname === '/auth/logout' && req.method === 'POST') {
+    const match = String(req.headers.cookie || '')
+      .match(/(?:^|;\s*)milo_session=([a-f0-9]+)/);
+
+    if (match) authSessions.delete(match[1]);
+
+    res.setHeader(
+      'Set-Cookie',
+      'milo_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+    );
+
+    return json(200, { success: true });
+  }
+
+  if (!['/auth/signup', '/auth/login'].includes(url.pathname)) {
+    return json(404, { error: 'Auth route not found' });
+  }
+
+  if (req.method !== 'POST') {
+    return json(405, { error: 'Method not allowed' });
+  }
+
+  try {
+    let raw = '';
+
+    for await (const chunk of req) {
+      raw += chunk;
+
+      if (raw.length > 5000) {
+        return json(413, { error: 'Request too large' });
+      }
+    }
+
+    const data = JSON.parse(raw);
+    const username = String(data.username || '').trim();
+    const password = String(data.password || '');
+
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+      return json(400, {
+        error: 'Username 3-20 characters ka hona chahiye.'
+      });
+    }
+
+    if (password.length < 8 || password.length > 128) {
+      return json(400, {
+        error: 'Password 8-128 characters ka hona chahiye.'
+      });
+    }
+
+    const base = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+    const key = process.env.SUPABASE_KEY;
+
+    if (!base || !key) {
+      return json(500, {
+        error: 'Database configuration missing'
+      });
+    }
+
+    const headers = {
+      apikey: key,
+      'Content-Type': 'application/json'
+    };
+
+    if (key.startsWith('eyJ')) {
+      headers.Authorization = 'Bearer ' + key;
+    }
+
+    const lookup = await fetch(
+      `${base}/rest/v1/milo_users?username=ilike.${encodeURIComponent(username)}&select=id,username,password_hash&limit=1`,
+      { headers }
+    );
+
+    if (!lookup.ok) {
+      console.error('User lookup error:', await lookup.text());
+      return json(500, { error: 'Database lookup failed' });
+    }
+
+    const found = await lookup.json();
+
+    if (url.pathname === '/auth/signup') {
+      if (found.length) {
+        return json(409, {
+          error: 'Ye username pehle se registered hai.'
+        });
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const password_hash = salt + ':' + hashPassword(password, salt);
+
+      const created = await fetch(`${base}/rest/v1/milo_users`, {
+        method: 'POST',
+        headers: {
+          ...headers,
+          Prefer: 'return=representation'
+        },
+        body: JSON.stringify({ username, password_hash })
+      });
+
+      if (!created.ok) {
+        console.error('Signup database error:', await created.text());
+        return json(400, {
+          error: 'Account create nahi hua. Dobara try karo.'
+        });
+      }
+
+      const rows = await created.json();
+
+      if (!rows.length) {
+        return json(500, { error: 'Account create nahi hua.' });
+      }
+
+      createSession(res, rows[0]);
+
+      return json(201, {
+        success: true,
+        username: rows[0].username
+      });
+    }
+
+    const user = found[0];
+
+    if (!user || !validPassword(password, user.password_hash)) {
+      return json(401, {
+        error: 'Username ya password galat hai.'
+      });
+    }
+
+    createSession(res, user);
+
+    return json(200, {
+      success: true,
+      username: user.username
+    });
+
+  } catch (error) {
+    console.error('Auth error:', error.message);
+    return json(500, {
+      error: 'Server error. Dobara try karo.'
+    });
+  }
+}
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 function login(req) {

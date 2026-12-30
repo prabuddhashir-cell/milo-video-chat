@@ -273,6 +273,14 @@ $('stop').onclick = () => { post({ type: 'stop' }); if (live) return sending.the
   window.addEventListener('DOMContentLoaded', () => {
   $('name').value = savedName;
   $('age').checked = savedAge;
+
+  const screen = localStorage.getItem('milo_screen') || 'start';
+
+  if (screen === 'home') {
+    goHome();
+  } else {
+    show('start');
+  }
 });
 </script>
 </body>

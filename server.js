@@ -1,6 +1,6 @@
-
 // Milo: random video call server
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const creators = require('./creators');
 
 const FREE_MS = 120000;
 const users = new Map(), blocked = new Set();
@@ -115,6 +115,8 @@ http.createServer((req, res) => {
     res.writeHead(400);
     return res.end();
   }
+
+  if (creators(req, res, url)) return;
 
   // Google sitemap
   if (url.pathname === '/sitemap.xml') {

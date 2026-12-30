@@ -18,6 +18,7 @@ const ADMIN = process.env.ADMIN_KEY;
 const SITE = 'https://milo-video-chat.onrender.com';
 
 const authSessions = new Map();
+const loginFails = new Map();
 
 const reports = [];
 const banned = new Set();
@@ -73,6 +74,31 @@ function createSession(res, user) {
     'Set-Cookie',
     `milo_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`
   );
+}
+
+// ---------------- WALLET ----------------
+
+async function walletRoute(req, res) {
+  const json = (status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data));
+  };
+  const session = getSession(req);
+  if (!session) return json(401, { error: 'Login karo' });
+  try {
+    const uid = 'user:' + session.id;
+    const coins = await makeCalls.db('rpc/wallet', { p_uid: uid });
+    const q = 'ledger?uid=eq.' + encodeURIComponent(uid) + '&select=*&limit=20';
+    const rows = await makeCalls.db(q + '&order=created_at.desc').catch(() => makeCalls.db(q));
+    json(200, {
+      username: session.username,
+      coins,
+      history: rows.map(r => ({ coins: r.coins, time: r.created_at || null }))
+    });
+  } catch (e) {
+    console.error('Wallet error:', e.message);
+    json(500, { error: 'Wallet load nahi hua' });
+  }
 }
 
 // ---------------- AUTH API ----------------
@@ -164,7 +190,7 @@ async function authRoute(req, res, url) {
     }
 
     const lookup = await fetch(
-      `${base}/rest/v1/milo_users?username=ilike.${encodeURIComponent(username)}&select=id,username,password_hash&limit=1`,
+      `${base}/rest/v1/milo_users?username=ilike.${encodeURIComponent(username.replace(/_/g, '\\_'))}&select=id,username,password_hash&limit=1`,
       { headers }
     );
 
@@ -227,12 +253,21 @@ async function authRoute(req, res, url) {
     // LOGIN
     const user = found[0];
 
+    const who = username.toLowerCase();
+    const f = loginFails.get(who);
+
+    if (f && f.n >= 10 && Date.now() < f.until) {
+      return json(429, { error: '15 minute baad try karo.' });
+    }
+
     if (!user || !validPassword(password, user.password_hash)) {
+      loginFails.set(who, { n: f && Date.now() < f.until ? f.n + 1 : 1, until: Date.now() + 900000 });
       return json(401, {
         error: 'Username ya password galat hai.'
       });
     }
 
+    loginFails.delete(who);
     createSession(res, user);
 
     return json(200, {
@@ -356,6 +391,13 @@ const calls = makeCalls({
   leaveQueue: u => waiting = waiting.filter(x => x !== u)
 });
 
+// login ho to wallet account ka, warna browser ka
+function walletId(req, url) {
+  const device = String(url.searchParams.get('uid')).slice(0, 64).replace(/^user:/i, '');
+  const session = getSession(req);
+  return session && !banned.has(device) ? 'user:' + session.id : device;
+}
+
 function find(u) {
   end(u, 'next');
 
@@ -419,6 +461,8 @@ http.createServer((req, res) => {
   if (url.pathname.startsWith('/auth/')) {
     return authRoute(req, res, url);
   }
+
+  if (url.pathname === '/wallet') return walletRoute(req, res);
 
   if (creators(req, res, url)) return;
   if (policies(req, res, url)) return;
@@ -486,7 +530,7 @@ Sitemap: ${SITE}/sitemap.xml
 
     const u = {
       res,
-      uid: String(url.searchParams.get('uid')).slice(0, 64),
+      uid: walletId(req, url),
       peer: null,
       name: ''
     };

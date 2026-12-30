@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Milo Neon</title>
+<style>
+:root{--bg:#171233;--card:#241d4a;--text:#f5f2ff;--mute:#aaa2cf;--pink:#ff3d9a;--cyan:#3de8ff;--gold:#ffd166}
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,sans-serif}
+body{background:var(--bg);color:var(--text);max-width:460px;margin:auto;padding:0 14px 90px}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 0}
+h1{font-size:24px;text-shadow:0 0 12px var(--pink)}
+button{border:0;border-radius:24px;padding:10px 16px;font-weight:700;cursor:pointer;background:var(--card);color:var(--text)}
+.coin{color:var(--gold)}
+.call{background:var(--pink);color:#fff}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--card);border-radius:18px;overflow:hidden}
+.pic{height:190px;display:grid;place-items:center;font-size:64px;font-weight:800;background:linear-gradient(160deg,#4b2a85,#14506b);background-size:cover;background-position:center}
+.info{padding:10px;display:grid;gap:6px}
+small{color:var(--mute)}
+.on{color:var(--cyan)}
+nav{position:fixed;bottom:0;left:0;right:0;max-width:460px;margin:auto;display:flex;justify-content:space-around;background:var(--card);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+nav button.active{color:var(--cyan)}
+#callScreen{position:fixed;inset:0;max-width:460px;margin:auto;background:var(--bg);display:none;flex-direction:column;padding:14px;gap:10px}
+.top,.row{display:flex;gap:8px;align-items:center}
+.top{justify-content:space-between}
+#video{flex:1;min-height:0;position:relative;border-radius:18px}
+#video.pic{height:auto}
+#self{position:absolute;right:10px;top:10px;width:90px;height:120px;border-radius:12px;background:var(--card);display:grid;place-items:center;font-size:14px}
+#msgs{height:100px;overflow:auto;font-size:14px}
+input{flex:1;min-width:0;padding:11px 14px;border-radius:24px;border:0;background:var(--card);color:var(--text)}
+#gifts{display:none;grid-template-columns:repeat(4,1fr);gap:6px}
+#gifts button{padding:8px 0}
+</style>
+</head>
+<body>
+<header><h1>Milo Neon</h1><button class="coin" id="bal"></button></header>
+<main id="grid"></main>
+<nav>
+<button class="active" data-tab="all">Home</button>
+<button data-tab="online">Online</button>
+<button data-tab="coins">Coins</button>
+<button data-tab="me">Me</button>
+</nav>
+
+<section id="callScreen">
+<div class="top"><b id="who"></b><span><button class="coin" id="bal2"></button> <button id="report">Report</button> <button class="call" id="end">End</button></span></div>
+<div id="video" class="pic"><div id="self">You</div></div>
+<div id="msgs"></div>
+<div id="gifts"></div>
+<div class="row"><input id="msg" placeholder="Type a message"><button id="giftBtn">🎁</button><button class="call" id="send">Send</button></div>
+</section>
+
+<script>
+// Demo data: replace with approved creators from Supabase
+const creators=[
+ {name:"Arya",online:true,verified:true,rate:100,photo:""},
+ {name:"Demo creator 2",online:true,verified:false,rate:100,photo:""},
+ {name:"Demo creator 3",online:false,verified:false,rate:100,photo:""}
+];
+const gifts=[["🌹",10],["🍫",50],["👑",200],["🏎️",500]];
+let coins=500; // demo only: real balance must come from the server
+const $=id=>document.getElementById(id);
+
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
+function showBal(){$("bal").textContent=$("bal2").textContent="🪙 "+coins}
+function setPic(node,c){if(c.photo)node.style.backgroundImage=`url("${encodeURI(c.photo)}")`;else node.style.backgroundImage=""}
+
+function render(tab){
+ const g=$("grid");g.replaceChildren();
+ if(tab==="coins"||tab==="me"){
+  g.append(el("p","",tab==="coins"?"Coin purchase will open here after payment approval.":"Your profile and call history will show here."));
+  return;
+ }
+ creators.filter(c=>tab==="all"||c.online).forEach(c=>{
+  const card=el("article","card"),pic=el("div","pic",c.photo?"":c.name[0]),info=el("div","info"),btn=el("button","call","Video call");
+  setPic(pic,c);
+  btn.disabled=!c.online;btn.style.opacity=c.online?1:.4;
+  btn.onclick=()=>startCall(c);
+  info.append(el("b","",c.name+(c.verified?" ✔":"")),el("small",c.online?"on":"",c.online?"● Online":"Offline"),el("small","",c.rate+" coins / call"),btn);
+  card.append(pic,info);g.append(card);
+ });
+}
+
+function startCall(c){ // connect your existing WebRTC call code here
+ $("who").textContent=c.name;setPic($("video"),c);
+ $("msgs").replaceChildren();$("callScreen").style.display="flex";
+}
+function say(t){$("msgs").append(el("p","",t));$("msgs").scrollTop=1e6}
+
+gifts.forEach(([icon,price])=>{
+ const b=el("button","",icon+" "+price);
+ b.onclick=()=>{
+  if(coins<price)return say("Not enough coins.");
+  coins-=price;showBal();say("You sent "+icon);$("gifts").style.display="none";
+ };
+ $("gifts").append(b);
+});
+$("giftBtn").onclick=()=>$("gifts").style.display=$("gifts").style.display==="grid"?"none":"grid";
+$("send").onclick=()=>{const v=$("msg").value.trim();if(v){say("You: "+v);$("msg").value=""}};
+$("end").onclick=()=>$("callScreen").style.display="none";
+$("report").onclick=()=>say("Demo: connect this button to your report system.");
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+ document.querySelector("nav .active").classList.remove("active");b.classList.add("active");render(b.dataset.tab);
+});
+showBal();render("all");
+</script>
+</body>
+</html>

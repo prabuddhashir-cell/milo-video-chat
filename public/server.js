@@ -168,7 +168,9 @@ http.createServer((req, res) => {
   }
 
   if (creators(req, res, url)) return;
-  
+  if (url.pathname.startsWith('/auth/')) {
+  return authRoute(req, res, url);
+}
   // Milo Neon: User Signup and Login API
   async function authRoute(req, res, url) {
     const json = (status, data) => {

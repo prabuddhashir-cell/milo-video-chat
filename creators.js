@@ -1,5 +1,6 @@
 // Milo Neon: creator apply, admin approval, login, online/offline
 const crypto = require('crypto');
+const { token, db: api } = require('./calls');
 
 const { SUPABASE_URL, SUPABASE_KEY, ADMIN_KEY } = process.env;
 const fails = new Map();
@@ -64,7 +65,7 @@ async function route(req, res, url) {
       return go(res, p);
     }
     const list = await db('?select=id,username,name,contact,status,online&order=created_at.desc&limit=200');
-    return page(res, '<h1>Creators</h1>' + (list.map(c => `<p><b>${esc(c.name)}</b> (${esc(c.username)})<br>${esc(c.contact)}<br>${c.status}${c.online ? ', online' : ''}
+    return page(res, '<h1>Creators</h1>' + (list.map(c => `<p><b>${esc(c.name)}</b> (${esc(c.username)})<br>${esc(c.contact)}<br>${c.status}
 <form method="post"><input type="hidden" name="id" value="${c.id}"><button name="status" value="approved">Approve</button> <button name="status" value="rejected">Reject</button></form>`).join('') || 'Koi application nahi'));
   }
 
@@ -93,13 +94,9 @@ async function route(req, res, url) {
     }
     fails.delete(user);
     if (c.status !== 'approved') return page(res, c.status === 'pending' ? 'Approval ka wait karo' : 'Application reject hui');
-    if (post) {
-      await db('?id=eq.' + c.id, 'PATCH', { online: (await form(req)).get('online') === '1' });
-      return go(res, p);
-    }
-    return page(res, `<h1>Namaste ${esc(c.name)}</h1><p>Status: <b>${c.online ? 'Online' : 'Offline'}</b></p>
-<form method="post"><button name="online" value="${c.online ? 0 : 1}">${c.online ? 'Offline jao' : 'Online jao'}</button></form>
-<p>Aapka hissa: ${c.share_percent}%</p>`);
+    const earned = await api('rpc/earnings', { p_creator: c.id });
+    return page(res, `<h1>Namaste ${esc(c.name)}</h1><p><a href="/#live=${token(c.id)}"><button>Live jao</button></a></p>
+<p>Kamai: <b>${earned} test coin</b><br>Aapka hissa: ${c.share_percent}%</p>`);
   }
 
   if (p === '/creator') return page(res, `<h1>Creator bano</h1><form method="post" action="/creator/apply">

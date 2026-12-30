@@ -1,6 +1,7 @@
 // Milo: random video call server
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const creators = require('./creators');
+const makeCalls = require('./calls');
 
 const FREE_MS = 120000;
 const users = new Map(), blocked = new Set();
@@ -76,6 +77,8 @@ function end(u, reason) {
   send(u, { type: 'end', reason });
   send(p, { type: 'end', reason });
 }
+
+const calls = makeCalls({ send, end, leaveQueue: u => waiting = waiting.filter(x => x !== u) });
 
 function find(u) {
   end(u, 'next');
@@ -161,6 +164,11 @@ Sitemap: ${SITE}/sitemap.xml
     return res.end(String(users.size));
   }
 
+  if (url.pathname === '/creators/live') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(calls.list()));
+  }
+
   if (url.pathname === '/events') {
     const id = crypto.randomUUID();
 
@@ -184,6 +192,7 @@ Sitemap: ${SITE}/sitemap.xml
 
     req.on('close', () => {
       clearInterval(ping);
+      calls.leave(u);
       end(u, 'left');
       users.delete(id);
     });
@@ -206,6 +215,11 @@ Sitemap: ${SITE}/sitemap.xml
 
         if (!u) {
           res.writeHead(404);
+          return res.end();
+        }
+
+        if (calls.msg(u, m)) {
+          res.writeHead(204);
           return res.end();
         }
 

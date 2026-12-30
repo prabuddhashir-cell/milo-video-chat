@@ -43,7 +43,15 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 </head>
 <body>
 <main>
-<section id="start">
+  <section id="auth">
+  <h2>Milo Neon Login</h2>
+  <input id="authUser" placeholder="Username" minlength="3" maxlength="20">
+  <input id="authPass" type="password" placeholder="Password" minlength="8">
+  <button id="loginBtn">Login</button>
+  <button id="signupBtn">Create Account</button>
+  <p id="authMsg"></p>
+</section>
+<section id="start" hidden>
 <h1>Milo Neon</h1>
 <svg viewBox="0 0 280 180" role="img" aria-label="Cartoon: ek ladki aur ek ladka video call par" style="width:100%;max-width:300px;margin:auto"><rect x="10" y="8" width="110" height="164" rx="20" fill="#fff"/><rect x="17" y="15" width="96" height="150" rx="14" fill="#5b47e0"/><path d="M32 62q0-30 33-30t33 30v46h-66z" fill="#2b1633"/><path d="M27 165q2-55 38-55t38 55z" fill="#ff6f91"/><circle cx="65" cy="78" r="27" fill="#e8ad85"/><path d="M37 76q0-32 28-32t28 32q-20-2-32-18q-8 14-24 18z" fill="#2b1633"/><g fill="#140f2e"><circle cx="55" cy="80" r="3"/><circle cx="75" cy="80" r="3"/></g><path d="M56 91q9 8 18 0" fill="none" stroke="#140f2e" stroke-width="3" stroke-linecap="round"/><rect x="160" y="8" width="110" height="164" rx="20" fill="#fff"/><rect x="167" y="15" width="96" height="150" rx="14" fill="#5b47e0"/><path d="M177 165q2-55 38-55t38 55z" fill="#ffc43d"/><circle cx="215" cy="78" r="27" fill="#e8ad85"/><path d="M187 76q0-32 28-32t28 32q-20-2-32-18q-8 14-24 18z" fill="#3a2418"/><g fill="#140f2e"><circle cx="205" cy="80" r="3"/><circle cx="225" cy="80" r="3"/></g><path d="M206 91q9 8 18 0" fill="none" stroke="#140f2e" stroke-width="3" stroke-linecap="round"/><path d="M140 104c-22-14-14-32 0-21 14-11 22 7 0 21z" fill="#ff6f91"/></svg>
 <div>Naye logon se video pe baat karo.<br>Pehle 2 minute free.</div>
@@ -83,6 +91,20 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 </main>
 <script>
 const $ = i => document.getElementById(i);
+  let isLoggedIn = false;
+
+async function checkLogin() {
+  try {
+    const r = await fetch('/auth/me');
+    const data = await r.json();
+    isLoggedIn = data.loggedIn === true;
+    $('auth').hidden = isLoggedIn;
+    $('start').hidden = !isLoggedIn;
+    $('call').hidden = true;
+  } catch (e) {
+    $('authMsg').textContent = 'Server connection error';
+  }
+}
 const live = location.hash.startsWith('#live=') ? location.hash.slice(6) : '';
 let want = null, id, pc, stream, match, clock, chain = Promise.resolve(), sending = Promise.resolve();
 let uid; try { uid = localStorage.uid || (localStorage.uid = crypto.randomUUID()); } catch { uid = String(Math.random()); }
@@ -165,6 +187,53 @@ $('more').onclick = () => { if (match) post({ type: 'extend', match }); };
 $('next').onclick = () => post({ type: 'find', name: $('name').value });
 $('report').onclick = () => post({ type: 'report' });
 $('stop').onclick = () => { post({ type: 'stop' }); if (live) sending.then(() => location.href = '/creator/me'); };
+  $('loginBtn').onclick = async () => {
+  const username = $('authUser').value.trim();
+  const password = $('authPass').value;
+
+  try {
+    const r = await fetch('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await r.json();
+
+    if (r.ok) {
+      $('authMsg').textContent = 'Login successful!';
+      await checkLogin();
+    } else {
+      $('authMsg').textContent = data.error || 'Login failed';
+    }
+  } catch {
+    $('authMsg').textContent = 'Server error';
+  }
+};
+
+$('signupBtn').onclick = async () => {
+  const username = $('authUser').value.trim();
+  const password = $('authPass').value;
+
+  try {
+    const r = await fetch('/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    const data = await r.json();
+
+    if (r.ok) {
+      $('authMsg').textContent = 'Account created! Logging in...';
+      $('loginBtn').click();
+    } else {
+      $('authMsg').textContent = data.error || 'Signup failed';
+    }
+  } catch {
+    $('authMsg').textContent = 'Server error';
+  }
+};
+
+checkLogin();
 </script>
 </body>
 </html>

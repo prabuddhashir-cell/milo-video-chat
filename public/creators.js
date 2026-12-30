@@ -57,8 +57,7 @@ async function route(req, res, url) {
 
   if (p === '/admin/creators') {
     if (!ADMIN_KEY) return page(res, 'ADMIN_KEY set nahi hai', 404);
-    if (login(req).pass !== ADMIN_KEY) return ask(res, 'Milo Admin');
-    if (post) {
+  if (login(req).pass.trim() !== String(ADMIN_KEY).trim()) return ask(res, 'Milo Admin');    if (post) {
       const f = await form(req), id = f.get('id'), status = f.get('status');
       if (/^[0-9a-f-]{36}$/.test(id) && ['approved', 'rejected'].includes(status))
         await db('?id=eq.' + id, 'PATCH', { status, online: false });

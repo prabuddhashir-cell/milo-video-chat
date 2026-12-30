@@ -84,6 +84,17 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 <button class="go" id="random">🎲 Random video call</button>
 <h2>🟢 Live Creators</h2>
 <div id="creators"><p>Live creators check ho rahe hain...</p></div>
+<div id="wallet">
+<h2>👛 Mera wallet</h2>
+<div id="guest" style="display:grid;gap:8px">
+<small>Login karo to coins aapke account mein rahenge, kisi bhi phone par.</small>
+<input id="user" maxlength="20" placeholder="Username" autocomplete="username" aria-label="Username">
+<input id="pass" type="password" maxlength="128" placeholder="Password (8+ akshar)" autocomplete="current-password" aria-label="Password">
+<div class="row"><button id="login">Login</button><button class="go" id="signup">Naya account</button></div>
+</div>
+<div id="member" hidden><p id="who"></p><div id="history"></div><button id="logout">Logout</button></div>
+<div id="walleterr" role="alert"></div>
+</div>
 <button id="back">Wapas</button>
 <div id="homeerr" role="alert"></div>
 </section>
@@ -143,7 +154,41 @@ async function handle(m) {
     if (m.data.sdp.type === 'offer') { await pc.setLocalDescription(); post({ type: 'signal', match, data: { sdp: pc.localDescription } }); }
   }
 }
-new EventSource('/events?uid=' + uid).onmessage = e => chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+let events;
+function connect() {
+  events?.close();
+  events = new EventSource('/events?uid=' + uid);
+  events.onmessage = e => chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+}
+connect();
+async function wallet() {
+  try {
+    const r = await fetch('/wallet', { cache: 'no-store' });
+    if (r.status !== 401 && !r.ok) throw new Error();
+    $('guest').hidden = r.ok; $('member').hidden = !r.ok;
+    if (!r.ok) return $('homecoins').textContent = '';
+    const w = await r.json();
+    $('homecoins').textContent = '🪙 ' + w.coins;
+    $('who').textContent = w.username + ' ke coins: ' + w.coins;
+    $('history').replaceChildren(...w.history.map(h => {
+      const p = document.createElement('p');
+      p.textContent = '-' + h.coins + ' coin' + (h.time ? ', ' + new Date(h.time).toLocaleString('en-IN') : '');
+      return p;
+    }));
+  } catch { $('walleterr').textContent = 'Wallet load nahi hua'; }
+}
+async function auth(path) {
+  $('walleterr').textContent = '';
+  try {
+    const r = await fetch('/auth/' + path, { method: 'POST', body: JSON.stringify({ username: $('user').value, password: $('pass').value }) });
+    const d = await r.json();
+    if (!r.ok) return $('walleterr').textContent = d.error;
+    $('pass').value = ''; connect(); wallet();
+  } catch { $('walleterr').textContent = 'Network check karo'; }
+}
+$('login').onclick = () => auth('login');
+$('signup').onclick = () => auth('signup');
+$('logout').onclick = () => auth('logout').then(() => { connect(); wallet(); });
 async function online() {
   try { const n = Number(await (await fetch('/online')).text()); if (n > 0) { $('online').textContent = '🟢 ' + n + ' online'; $('online').hidden = false; } } catch {}
 }
@@ -192,7 +237,7 @@ function valid() {
   if (!$('age').checked) return fail('Pehle 18+ tick karo');
   return true;
 }
-function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); }
+function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); wallet(); }
 creatorList(); setInterval(creatorList, 10000);
 function chat() { const t = $('text').value.trim(); if (!t || !match) return; post({ type: 'chat', match, text: t }); bubble(t, true); $('text').value = ''; }
 $('send').onclick = chat;

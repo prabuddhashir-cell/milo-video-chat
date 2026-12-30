@@ -119,8 +119,11 @@ http.createServer((req, res) => {
     return res.end();
   }
 
-  if (creators(req, res, url)) return;
+if (url.pathname.startsWith('/auth/')) {
+  return authRoute(req, res, url);
+}
 
+if (creators(req, res, url)) return;
   // Google sitemap
   if (url.pathname === '/sitemap.xml') {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>

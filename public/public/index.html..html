@@ -240,19 +240,25 @@ function show(screen) {
 }
 function fail(t) { $('err').textContent = $('homeerr').textContent = t; }
 function valid() {
-  $('name').addEventListener('input', () => {
+  if (!$('name').value.trim()) return fail('Pehle apna naam likho');
+  if (!$('age').checked) return fail('Pehle 18+ tick karo');
+  return true;
+}
+
+$('name').addEventListener('input', () => {
   localStorage.setItem('milo_name', $('name').value);
 });
 
 $('age').addEventListener('change', () => {
   localStorage.setItem('milo_age', $('age').checked);
 });
-  if (!$('name').value.trim()) return fail('Pehle apna naam likho');
-  if (!$('age').checked) return fail('Pehle 18+ tick karo');
-  return true;
+
+function goHome() {
+  show('home');
+  $('hello').textContent = 'Namaste ' + $('name').value.trim();
+  creatorList();
+  wallet();
 }
-function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); wallet(); }
-creatorList(); setInterval(creatorList, 10000);
 function chat() { const t = $('text').value.trim(); if (!t || !match) return; post({ type: 'chat', match, text: t }); bubble(t, true); $('text').value = ''; }
 $('send').onclick = chat;
 document.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => { if (match) post({ type: 'gift', match, gift: b.dataset.gift }); });

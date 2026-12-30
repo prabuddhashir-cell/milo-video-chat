@@ -16,6 +16,35 @@ function hashPassword(password, salt) {
 }
 
 function validPassword(password, stored) {
+  function getSession(req) {
+  const cookies = String(req.headers.cookie || '');
+  const match = cookies.match(/(?:^|;\s*)milo_session=([a-f0-9]+)/);
+  if (!match) return null;
+
+  const session = authSessions.get(match[1]);
+
+  if (!session || session.expires < Date.now()) {
+    authSessions.delete(match[1]);
+    return null;
+  }
+
+  return session;
+}
+
+function createSession(res, user) {
+  const token = crypto.randomBytes(32).toString('hex');
+
+  authSessions.set(token, {
+    id: user.id,
+    username: user.username,
+    expires: Date.now() + 7 * 24 * 60 * 60 * 1000
+  });
+
+  res.setHeader(
+    'Set-Cookie',
+    `milo_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`
+  );
+}
   try {
     const [salt, hash] = stored.split(':');
     const actual = Buffer.from(hashPassword(password, salt), 'hex');

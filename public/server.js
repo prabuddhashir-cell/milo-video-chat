@@ -8,6 +8,25 @@ const users = new Map(), blocked = new Set();
 let waiting = [];
 
 const ADMIN = process.env.ADMIN_KEY;
+// Milo Neon user login sessions
+const authSessions = new Map();
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function validPassword(password, stored) {
+  try {
+    const [salt, hash] = stored.split(':');
+    const actual = Buffer.from(hashPassword(password, salt), 'hex');
+    const expected = Buffer.from(hash, 'hex');
+
+    return actual.length === expected.length &&
+      crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
 const reports = [], banned = new Set();
 
 const SITE = 'https://milo-video-chat.onrender.com';

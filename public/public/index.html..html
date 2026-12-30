@@ -270,6 +270,10 @@ $('next').onclick = () => post({ type: 'find', name: $('name').value });
 $('report').onclick = () => post({ type: 'report' });
 $('stop').onclick = () => { post({ type: 'stop' }); if (live) return sending.then(() => location.href = '/creator/me');
   close(); stream?.getTracks().forEach(t => t.stop()); stream = null; want = null; goHome(); };
+  window.addEventListener('DOMContentLoaded', () => {
+  $('name').value = savedName;
+  $('age').checked = savedAge;
+});
 </script>
 </body>
 </html>

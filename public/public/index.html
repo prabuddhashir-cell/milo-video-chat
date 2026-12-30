@@ -148,6 +148,41 @@ $('yes').onclick = () => { $('req').hidden = true; post({ type: 'accept' }); };
 $('no').onclick = () => { $('req').hidden = true; post({ type: 'reject' }); };
 async function creatorList() {
   if (live) return;
+
+  const box = $('creators');
+
+  try {
+    const response = await fetch('/creators/live', {
+      cache: 'no-store'
+    });
+
+    if (!response.ok) throw new Error('Server error');
+
+    const list = await response.json();
+    box.replaceChildren();
+
+    if (!list.length) {
+      box.textContent = 'Abhi koi creator live nahi hai.';
+      return;
+    }
+
+    list.forEach(c => {
+      const b = document.createElement('button');
+      b.className = 'go';
+      b.textContent = '🟢 ' + c.name + ' – Call karo (10 coin / minute)';
+
+      b.onclick = () => {
+        want = c.id;
+        startCall();
+      };
+
+      box.appendChild(b);
+    });
+
+  } catch (e) {
+    box.textContent = 'Creator list load nahi ho payi. Refresh karo.';
+  }
+}  if (live) return;
   try {
     const list = await (await fetch('/creators/live')).json();
     $('creators').replaceChildren(...list.map(c => {

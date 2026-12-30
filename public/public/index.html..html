@@ -230,7 +230,11 @@ async function creatorList() {
     });
   } catch { box.textContent = 'Creator list load nahi ho payi.'; }
 }
-function show(screen) { ['start', 'home', 'call'].forEach(x => $(x).hidden = x !== screen); $('err').textContent = $('homeerr').textContent = ''; }
+function show(screen) {
+  ['start', 'home', 'call'].forEach(x => $(x).hidden = x !== screen);
+  $('err').textContent = $('homeerr').textContent = '';
+  if (screen !== 'call') localStorage.setItem('milo_screen', screen);
+}
 function fail(t) { $('err').textContent = $('homeerr').textContent = t; }
 function valid() {
   if (!$('name').value.trim()) return fail('Pehle apna naam likho');

@@ -95,12 +95,31 @@ const $ = i => document.getElementById(i);
 
 async function checkLogin() {
   try {
-    const r = await fetch('/auth/me');
-    const data = await r.json();
-    isLoggedIn = data.loggedIn === true;
+    // Creator live link has its own server-validated token.
+    const creatorLive = location.hash.startsWith('#live=') && location.hash.length > 6;
+
+    if (creatorLive) {
+      isLoggedIn = true;
+      $('authMsg').textContent = '';
+    } else {
+      const r = await fetch('/auth/me');
+      const data = await r.json();
+      isLoggedIn = data.loggedIn === true;
+    }
+
     $('auth').hidden = isLoggedIn;
     $('start').hidden = !isLoggedIn;
     $('call').hidden = true;
+
+    if (creatorLive) {
+      $('name').value = 'Creator';
+      $('age').checked = true;
+      $('begin').textContent = 'Go Live';
+      $('start').querySelector('h1').textContent = 'Milo Neon Creator';
+    } else {
+      $('begin').textContent = 'Shuru karo';
+      $('start').querySelector('h1').textContent = 'Milo Neon';
+    }
   } catch (e) {
     $('authMsg').textContent = 'Server connection error';
   }
@@ -152,8 +171,10 @@ async function online() {
 }
 setTimeout(online, 1500); setInterval(online, 15000);
 async function startCall() {
-  if (!$('name').value.trim()) return $('err').textContent = 'Pehle apna naam likho';
-  if (!$('age').checked) return $('err').textContent = 'Pehle 18+ tick karo';
+  // Creator ki age aur identity creator approval ke waqt verify hoti hai;
+  // live token ko server /msg par validate karta hai.
+  if (!live && !$('name').value.trim()) return $('err').textContent = 'Pehle apna naam likho';
+  if (!live && !$('age').checked) return $('err').textContent = 'Pehle 18+ tick karo';
   try { stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); }
   catch { return $('err').textContent = 'Camera aur mic ki permission do'; }
   $('local').srcObject = stream; $('start').hidden = true; $('call').hidden = false;

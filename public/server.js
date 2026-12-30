@@ -1,78 +1,290 @@
-// Milo server - SEO routes plus existing video/chat signaling
+// Milo: random video call server
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
-const FREE_MS = 120000, users = new Map(), blocked = new Set();
+const creators = require('./creators');
+const makeCalls = require('./calls');
+
+const FREE_MS = 120000;
+const users = new Map(), blocked = new Set();
 let waiting = [];
-const send = (u, m) => u && !u.res.destroyed && u.res.write(`data: ${JSON.stringify(m)}\n\n`);
+
+const ADMIN = process.env.ADMIN_KEY;
+const reports = [], banned = new Set();
+
+const SITE = 'https://milo-video-chat.onrender.com';
+
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+function login(req) {
+  const t = Buffer.from(String(req.headers.authorization || '').split(' ')[1] || '', 'base64').toString();
+  const i = t.indexOf(':');
+  return { name: t.slice(0, i).trim().slice(0, 30), pass: t.slice(i + 1) };
+}
+
+function ask(res, realm) {
+  res.writeHead(401, {
+    'WWW-Authenticate': `Basic realm="${realm}", charset="UTF-8"`,
+    'Content-Type': 'text/plain; charset=utf-8'
+  });
+  res.end('Login zaroori hai');
+}
+
+function admin(req, res, url) {
+  if (!ADMIN) {
+    res.writeHead(404);
+    return res.end('ADMIN_KEY set nahi hai');
+  }
+
+  if (login(req).pass !== ADMIN) return ask(res, 'Milo Admin');
+
+  if (req.method === 'POST') {
+    if (req.headers['sec-fetch-site'] !== 'same-origin') {
+      res.writeHead(403);
+      return res.end();
+    }
+
+    const r = reports.find(x => x.id === url.searchParams.get('id'));
+
+    if (r) {
+      banned.add(r.uid);
+      for (const u of users.values()) {
+        if (u.uid === r.uid) end(u, 'ban');
+      }
+    }
+
+    res.writeHead(303, { Location: '/admin' });
+    return res.end();
+  }
+
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+
+  res.end('<meta name="viewport" content="width=device-width"><h1>Milo Admin</h1><p>Online: ' + users.size + '</p>' +
+    (reports.map(r => `<p>${esc(r.time)}<br>${esc(r.by)} ne <b>${esc(r.name)}</b> ko report kiya
+    ${banned.has(r.uid) ? '(banned)' : `<form method="post" action="/admin/ban?id=${r.id}"><button>Ban karo</button></form>`}`).join('') || '<p>Koi report nahi'));
+}
+
+const send = (u, m) => u && u.res.write(`data: ${JSON.stringify(m)}\n\n`);
 const key = (a, b) => [a, b].sort().join('|');
+
 function end(u, reason) {
   waiting = waiting.filter(x => x !== u);
   const p = u.peer;
   if (!p) return;
+
   clearTimeout(u.timer);
+  clearTimeout(p.timer);
   u.peer = p.peer = null;
-  send(u, { type: 'end', reason }); send(p, { type: 'end', reason });
+
+  send(u, { type: 'end', reason });
+  send(p, { type: 'end', reason });
 }
+
+const calls = makeCalls({ send, end, leaveQueue: u => waiting = waiting.filter(x => x !== u) });
+
 function find(u) {
   end(u, 'next');
+
+  if (banned.has(u.uid)) {
+    return send(u, { type: 'end', reason: 'ban' });
+  }
+
   const p = waiting.find(x => x.uid !== u.uid && !blocked.has(key(x.uid, u.uid)));
-  if (!p) { waiting.push(u); return send(u, { type: 'wait' }); }
+
+  if (!p) {
+    waiting.push(u);
+    return send(u, { type: 'wait' });
+  }
+
   waiting = waiting.filter(x => x !== p);
-  u.peer = p; p.peer = u; u.match = p.match = crypto.randomUUID();
+
+  u.peer = p;
+  p.peer = u;
+  u.last = p;
+  p.last = u;
+
+  u.match = p.match = crypto.randomUUID();
+
   u.timer = p.timer = setTimeout(() => end(u, 'time'), FREE_MS);
+
   send(u, { type: 'match', match: u.match, caller: true, ms: FREE_MS });
   send(p, { type: 'match', match: u.match, caller: false, ms: FREE_MS });
 }
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/robots.txt') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-    return res.end('User-agent: *\nAllow: /\nSitemap: https://milo-video-chat.onrender.com/sitemap.xml\n');
+
+http.createServer((req, res) => {
+  let url;
+
+  try {
+    url = new URL(req.url, 'http://x');
+  } catch {
+    res.writeHead(400);
+    return res.end();
   }
+
+  if (creators(req, res, url)) return;
+
+  // Google sitemap
   if (url.pathname === '/sitemap.xml') {
-    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
-    return res.end('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://milo-video-chat.onrender.com/</loc></url></urlset>');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${SITE}/</loc>
+  </url>
+</urlset>`;
+
+    res.writeHead(200, {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600'
+    });
+
+    return res.end(req.method === 'HEAD' ? undefined : xml);
   }
-  if (url.pathname === '/milo-share.png') {
-  res.writeHead(200, { 'Content-Type': 'image/png' });
-    console.log('MILO IMAGE SIZE:', fs.statSync(path.join(__dirname, 'public', 'Milo Neon Random Video Chat Ad.png')).size);
-  return fs.createReadStream(path.join(__dirname, 'public', 'Milo Neon Random Video Chat Ad.png')).pipe(res);
-}
+
+  // Search engine instructions
+  if (url.pathname === '/robots.txt') {
+    const robots = `User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /events
+Disallow: /msg
+
+Sitemap: ${SITE}/sitemap.xml
+`;
+
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600'
+    });
+
+    return res.end(req.method === 'HEAD' ? undefined : robots);
+  }
+
+  if (url.pathname.startsWith('/admin')) return admin(req, res, url);
+
   if (url.pathname === '/online') {
-    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
     return res.end(String(users.size));
   }
+
+  if (url.pathname === '/creators/live') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(calls.list()));
+  }
+
   if (url.pathname === '/events') {
     const id = crypto.randomUUID();
-    const u = { res, uid: String(url.searchParams.get('uid') || '').slice(0, 64), peer: null };
+
+    const u = {
+      res,
+      uid: String(url.searchParams.get('uid')).slice(0, 64),
+      peer: null,
+      name: ''
+    };
+
     users.set(id, u);
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache'
+    });
+
     send(u, { type: 'hello', id });
-    const ping = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, 20000);
-    req.on('close', () => { clearInterval(ping); end(u, 'left'); users.delete(id); });
+
+    const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+
+    req.on('close', () => {
+      clearInterval(ping);
+      calls.leave(u);
+      end(u, 'left');
+      users.delete(id);
+    });
+
     return;
   }
+
   if (url.pathname === '/msg' && req.method === 'POST') {
     let body = '';
-    req.on('data', d => { body += d; if (body.length > 50000) req.destroy(); });
+
+    req.on('data', d => {
+      body += d;
+      if (body.length > 50000) req.destroy();
+    });
+
     req.on('end', () => {
       try {
-        const m = JSON.parse(body), u = users.get(m.id);
-        if (!u) { res.writeHead(404); return res.end(); }
-        if (m.type === 'find') find(u);
+        const m = JSON.parse(body);
+        const u = users.get(m.id);
+
+        if (!u) {
+          res.writeHead(404);
+          return res.end();
+        }
+
+        if (calls.msg(u, m)) {
+          res.writeHead(204);
+          return res.end();
+        }
+
+        if (m.type === 'find') {
+          if (m.name) u.name = String(m.name).trim().slice(0, 30);
+          find(u);
+        }
+
         if (m.type === 'stop') end(u, 'stop');
-        if (m.type === 'chat' && u.peer && m.match === u.match) send(u.peer, { type: 'chat', match: u.match, text: String(m.text || '').slice(0, 300) });
-        if (m.type === 'signal' && u.peer && m.match === u.match) send(u.peer, { type: 'signal', match: u.match, data: m.data });
-        if (m.type === 'report' && u.peer) { console.log('REPORT', new Date().toISOString(), u.uid, '->', u.peer.uid); blocked.add(key(u.uid, u.peer.uid)); end(u, 'report'); }
-        // Coin purchase/extension is intentionally not implemented: no wallet/payment backend was supplied.
-        res.writeHead(204); res.end();
-      } catch { res.writeHead(400); res.end(); }
+
+        if (m.type === 'chat' && u.peer && m.match === u.match) {
+          send(u.peer, {
+            type: 'chat',
+            match: u.match,
+            text: String(m.text).slice(0, 300)
+          });
+        }
+
+        if (m.type === 'signal' && u.peer && m.match === u.match) {
+          send(u.peer, {
+            type: 'signal',
+            match: u.match,
+            data: m.data
+          });
+        }
+
+        const t = u.peer || u.last;
+
+        if (m.type === 'report' && t) {
+          console.log('REPORT', new Date().toISOString(), u.uid, '->', t.uid);
+
+          reports.push({
+            id: crypto.randomUUID(),
+            time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            by: u.name,
+            name: t.name,
+            uid: t.uid
+          });
+
+          if (reports.length > 200) reports.shift();
+
+          blocked.add(key(u.uid, t.uid));
+
+          if (u.peer) end(u, 'report');
+
+          u.last = null;
+        }
+
+        res.writeHead(204);
+        res.end();
+
+      } catch {
+        res.writeHead(400);
+        res.end();
+      }
     });
+
     return;
   }
-  if (url.pathname === '/' || url.pathname === '/index.html') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return fs.createReadStream(path.join(__dirname, 'public', 'index.html')).pipe(res);
-  }
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found');
-});
-server.listen(process.env.PORT || 3000, () => console.log('Milo chal raha hai'));
+
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+
+  fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf8', (err, html) => {
+    if (err) return res.end('index.html nahi mila');
+    res.end(html);
+  });
+
+}).listen(process.env.PORT || 3000, () => console.log('Milo chal raha hai'));

@@ -46,6 +46,7 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 .card{background:#241c4a;border-radius:18px;overflow:hidden;text-align:center;padding-bottom:10px;overflow-wrap:anywhere}
 .pic{height:130px;display:grid;place-items:center;font-size:56px;font-weight:800;background:linear-gradient(160deg,#5b47e0,#c62f55);margin-bottom:8px}
 .card button{margin-top:6px}
+.pic{overflow:hidden}.pic img{width:100%;height:100%;object-fit:cover}
 </style>
 </head>
 <body>
@@ -88,6 +89,7 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 <section id="call" hidden>
 <div id="stage"><video id="remote" autoplay playsinline></video><video id="local" autoplay playsinline muted></video><div id="status"></div></div>
 <div class="row"><button id="more">+1 minute (10 coin)</button><div id="coins" style="flex:0 0 auto;align-self:center;font-weight:700"></div></div>
+<div id="gifts" class="row" hidden><button data-gift="🌹">🌹 10</button><button data-gift="🍫">🍫 20</button><button data-gift="👑">👑 50</button></div>
 <div id="req" class="row" hidden><button class="go" id="yes">Accept</button><button class="bad" id="no">Reject</button></div>
 <div id="log" aria-live="polite"></div>
 <div class="row"><input id="text" maxlength="300" placeholder="Message likho"><button id="send">Bhejo</button></div>
@@ -103,7 +105,7 @@ let uid; try { uid = localStorage.uid || (localStorage.uid = crypto.randomUUID()
 const post = m => sending = sending.then(() => fetch('/msg', { method: 'POST', body: JSON.stringify({ id, ...m }) })).catch(() => {});
 const say = t => $('status').textContent = t;
 function bubble(t, me) { const p = document.createElement('p'); p.textContent = t; if (me) p.className = 'me'; $('log').append(p); $('log').scrollTop = 1e9; }
-function close() { clearInterval(clock); if (pc) pc.close(); pc = null; match = null; $('remote').srcObject = null; }
+function close() { clearInterval(clock); if (pc) pc.close(); pc = null; match = null; $('remote').srcObject = null; $('gifts').hidden = true; }
 function startClock(ms) {
   clearInterval(clock);
   const stopAt = Date.now() + ms;
@@ -124,6 +126,7 @@ async function handle(m) {
   if (m.type === 'match' && stream) {
     close(); match = m.match; $('log').textContent = ''; $('req').hidden = true;
     $('more').hidden = !m.paid || !!live;
+    $('gifts').hidden = !m.paid || !!live;
     startClock(m.ms);
     pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     stream.getTracks().forEach(t => pc.addTrack(t, stream));
@@ -132,6 +135,7 @@ async function handle(m) {
     if (m.caller) { await pc.setLocalDescription(); post({ type: 'signal', match, data: { sdp: pc.localDescription } }); }
   }
   if (m.type === 'chat' && m.match === match) bubble(m.text);
+  if (m.type === 'gift') bubble(m.mine ? 'Aapne ' + m.gift + ' bheja (' + m.coins + ' coin)' : 'Aapko ' + m.gift + ' mila (' + m.coins + ' coin)', m.mine);
   if (m.type === 'signal' && pc && m.match === match) {
     if (m.data.ice) return pc.addIceCandidate(m.data.ice);
     await pc.setRemoteDescription(m.data.sdp);
@@ -171,6 +175,9 @@ async function creatorList() {
       const card = document.createElement('div'), pic = document.createElement('div'), n = document.createElement('b'), rate = document.createElement('div'), b = document.createElement('button');
       card.className = 'card'; pic.className = 'pic'; b.className = 'go';
       pic.textContent = String(c.name).charAt(0).toUpperCase();
+      const photo = new Image(); photo.alt = c.name;
+      photo.onload = () => pic.replaceChildren(photo);
+      photo.src = '/creator/photo/' + encodeURIComponent(c.id);
       n.textContent = c.name; rate.textContent = '10 coin / minute'; b.textContent = 'Call karo';
       b.onclick = () => { want = c.id; startCall(); };
       card.append(pic, n, rate, b); box.append(card);
@@ -188,6 +195,7 @@ function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name'
 creatorList(); setInterval(creatorList, 10000);
 function chat() { const t = $('text').value.trim(); if (!t || !match) return; post({ type: 'chat', match, text: t }); bubble(t, true); $('text').value = ''; }
 $('send').onclick = chat;
+document.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => { if (match) post({ type: 'gift', match, gift: b.dataset.gift }); });
 $('text').onkeydown = e => { if (e.key === 'Enter') chat(); };
 function toggle(btn, track, name) { track.enabled = !track.enabled; btn.textContent = name + (track.enabled ? ' on' : ' off'); btn.classList.toggle('off', !track.enabled); }
 $('mic').onclick = () => toggle($('mic'), stream.getAudioTracks()[0], 'Mic');

@@ -319,7 +319,7 @@ async function startCall() {
 }
 $('begin').onclick = () => { want = null; if (!valid()) return; live ? startCall() : goHome(); };
 $('random').onclick = () => { want = null; startCall(); };
-$('back').onclick = () => { if (currentUsername) goHome(); else show('start'); };
+if ($('back')) $('back').onclick = () => { if (currentUsername) goHome(); else show('start'); };
 $('yes').onclick = () => { $('req').hidden = true; post({ type: 'accept' }); };
 $('no').onclick = () => { $('req').hidden = true; post({ type: 'reject' }); };
 async function creatorList() {

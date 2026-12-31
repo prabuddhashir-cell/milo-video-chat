@@ -193,6 +193,8 @@ main{width:min(1180px,100%);min-height:100dvh;margin:auto;padding:24px 28px 110p
 const $ = i => document.getElementById(i);
 const live = location.hash.startsWith('#live=') ? location.hash.slice(6) : '';
 let want = null, id, pc, stream, match, clock, chain = Promise.resolve(), sending = Promise.resolve();
+let currentUsername = '';
+function chatName() { return ($('name').value || currentUsername).trim(); }
 let uid; try { uid = localStorage.uid || (localStorage.uid = crypto.randomUUID()); } catch { uid = String(Math.random()); }
 const post = m => sending = sending.then(() => fetch('/msg', { method: 'POST', body: JSON.stringify({ id, ...m }) })).catch(() => {});
 const say = t => $('status').textContent = t;
@@ -313,11 +315,11 @@ async function startCall() {
   $('log').textContent = ''; $('more').hidden = true;
   for (const [i, t] of [['mic', 'Mic'], ['cam', 'Camera']]) { $(i).textContent = t + ' on'; $(i).classList.remove('off'); }
   if (live) { $('next').hidden = true; post({ type: 'creator', token: live }); }
-  else post(want ? { type: 'call', creator: want, name: $('name').value } : { type: 'find', name: $('name').value });
+  else post(want ? { type: 'call', creator: want, name: chatName() } : { type: 'find', name: chatName() });
 }
 $('begin').onclick = () => { want = null; if (!valid()) return; live ? startCall() : goHome(); };
 $('random').onclick = () => { want = null; startCall(); };
-if ($('back')) $('back').onclick = () => show('start');
+$('back').onclick = () => { if (currentUsername) goHome(); else show('start'); };
 $('yes').onclick = () => { $('req').hidden = true; post({ type: 'accept' }); };
 $('no').onclick = () => { $('req').hidden = true; post({ type: 'reject' }); };
 async function creatorList() {
@@ -345,17 +347,19 @@ async function creatorList() {
 function show(screen) { ['start', 'home', 'call'].forEach(x => $(x).hidden = x !== screen); $('err').textContent = $('homeerr').textContent = ''; }
 function fail(t) { $('err').textContent = $('homeerr').textContent = t; }
 function valid() {
-  if (!$('name').value.trim()) return fail('Pehle apna naam likho');
-  if (!$('age').checked) return fail('Pehle 18+ tick karo');
+  if (!chatName()) return fail('Pehle apna naam likho');
+  if (!$('age').checked && !currentUsername) return fail('Pehle 18+ tick karo');
   return true;
 }
-function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); wallet(); }
+function goHome() { show('home'); $('hello').textContent = 'Namaste ' + chatName(); creatorList(); wallet(); }
   async function restoreHome() {
   try {
     const r = await fetch('/wallet', { cache: 'no-store' });
     if (r.ok) {
       const w = await r.json();
-      $('hello').textContent = 'Namaste ' + w.username;
+      currentUsername = String(w.username || '').trim();
+      if (currentUsername) { $('name').value = currentUsername; $('age').checked = true; }
+      $('hello').textContent = 'Namaste ' + (currentUsername || 'Milo Neon user');
       show('home');
       await wallet();
       creatorList();
@@ -374,7 +378,7 @@ function toggle(btn, track, name) { track.enabled = !track.enabled; btn.textCont
 $('mic').onclick = () => toggle($('mic'), stream.getAudioTracks()[0], 'Mic');
 $('cam').onclick = () => toggle($('cam'), stream.getVideoTracks()[0], 'Camera');
 $('more').onclick = () => { if (match) post({ type: 'extend', match }); };
-$('next').onclick = () => post({ type: 'find', name: $('name').value });
+$('next').onclick = () => post({ type: 'find', name: chatName() });
 $('report').onclick = () => post({ type: 'report' });
 $('stop').onclick = () => { post({ type: 'stop' }); if (live) return sending.then(() => location.href = '/creator/me');
   close(); stream?.getTracks().forEach(t => t.stop()); stream = null; want = null; goHome(); };

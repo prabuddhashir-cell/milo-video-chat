@@ -50,13 +50,26 @@ async function admin(req, res) {
     return res.end('Login zaroori hai');
   }
   if (req.method === 'POST') {
-    if (!sameSite(req)) { res.writeHead(403); return res.end(); }
-    const f = new URLSearchParams(await body(req)), id = f.get('id'), action = f.get('action');
-    if (/^[0-9a-f-]{36}$/.test(id) && ['approve', 'reject'].includes(action))
-      await db('rpc/decide_purchase', { p_id: id, p_ok: action === 'approve' });
-    res.writeHead(303, { Location: '/admin/coins' });
-    return res.end();
+  if (!sameSite(req)) { res.writeHead(403); return res.end(); }
+
+  const f = new URLSearchParams(await body(req));
+  const id = f.get('id');
+  const action = f.get('action');
+
+  if (/^[0-9a-f-]{36}$/.test(id)) {
+    if (action === 'verify') {
+      await db('rpc/verify_purchase', { p_id: id });
+    } else if (action === 'approve' || action === 'reject') {
+      await db('rpc/decide_purchase', {
+        p_id: id,
+        p_ok: action === 'approve'
+      });
+    }
   }
+
+  res.writeHead(303, { Location: '/admin/coins' });
+  return res.end();
+}
   const list = await db('coin_purchases?select=*&order=created_at.desc&limit=100');
   const ids = [...new Set(list.map(p => p.uid.replace('user:', '')))];
   const users = ids.length ? await db('milo_users?select=id,username&id=in.(' + ids.map(encodeURIComponent).join(',') + ')') : [];

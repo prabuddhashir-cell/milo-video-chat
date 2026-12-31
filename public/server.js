@@ -7,6 +7,7 @@ const crypto = require('crypto');
 
 const creators = require('./creators');
 const policies = require('./policies');
+const buy = require('./buy');
 const makeCalls = require('./calls');
 
 const FREE_MS = 120000;
@@ -45,31 +46,43 @@ function validPassword(password, stored) {
 
 // ---------------- USER SESSION ----------------
 
+// Signed, stateless session cookies survive Render restarts/deploys.
+// SUPABASE_KEY is already required by this server; SESSION_SECRET can be
+// configured separately in Render for independent key rotation.
+const SESSION_SECRET = process.env.SESSION_SECRET || process.env.SUPABASE_KEY || process.env.ADMIN_KEY || '';
+
 function getSession(req) {
   const cookies = String(req.headers.cookie || '');
-  const match = cookies.match(/(?:^|;\s*)milo_session=([a-f0-9]+)/);
+  const match = cookies.match(/(?:^|;\s*)milo_session=([^;]+)/);
+  if (!match || !SESSION_SECRET) return null;
 
-  if (!match) return null;
+  const parts = match[1].split('.');
+  if (parts.length !== 2) return null;
+  const [payload, signature] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const actualBuffer = Buffer.from(signature);
+  const expectedBuffer = Buffer.from(expected);
+  if (actualBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(actualBuffer, expectedBuffer)) return null;
 
-  const session = authSessions.get(match[1]);
-
-  if (!session || session.expires < Date.now()) {
-    authSessions.delete(match[1]);
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data.id || !data.username || !Number.isFinite(data.exp) || data.exp < Date.now()) return null;
+    return { id: data.id, username: data.username, expires: data.exp };
+  } catch {
     return null;
   }
-
-  return session;
 }
 
 function createSession(res, user) {
-  const token = crypto.randomBytes(32).toString('hex');
-
-  authSessions.set(token, {
+  if (!SESSION_SECRET) throw new Error('SESSION_SECRET or SUPABASE_KEY is required');
+  const data = {
     id: user.id,
     username: user.username,
-    expires: Date.now() + 7 * 24 * 60 * 60 * 1000
-  });
-
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000
+  };
+  const payload = Buffer.from(JSON.stringify(data)).toString('base64url');
+  const signature = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const token = payload + '.' + signature;
   res.setHeader(
     'Set-Cookie',
     `milo_session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=604800`
@@ -123,7 +136,7 @@ async function authRoute(req, res, url) {
 
   if (url.pathname === '/auth/logout' && req.method === 'POST') {
     const match = String(req.headers.cookie || '')
-      .match(/(?:^|;\s*)milo_session=([a-f0-9]+)/);
+      .match(/(?:^|;\s*)milo_session=([^;]+)/);
 
     if (match) authSessions.delete(match[1]);
 
@@ -464,6 +477,7 @@ http.createServer((req, res) => {
 
   if (url.pathname === '/wallet') return walletRoute(req, res);
 
+  if (buy(req, res, url, getSession(req))) return;
   if (creators(req, res, url)) return;
   if (policies(req, res, url)) return;
 

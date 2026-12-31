@@ -97,7 +97,9 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 <b>Coin kharidein</b><div class="row" id="packs"></div>
 <div id="pay" style="display:grid;gap:8px" hidden>
 <div id="payinfo" style="overflow-wrap:anywhere"></div>
-<a id="upilink" style="color:#ffc43d;font-weight:700">UPI app kholein</a>
+<img alt="Paytm UPI QR" width="240" height="240" style="margin:auto;border-radius:12px" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQAAAACoxAthAAAE9UlEQVR42u1cS27rOBCsDgVQO+oG9E3oOckcRfLNqJtQN6B3FIZSzYKUncz7IHl50VsMvYoNlx10o9nV1UUL8dHHCxqkQf6nEPAomJGT844egCWDiTAkEwBNZpXLu4RsQT4JQpKccKPHfAVsWORiIwDce80EYNMZiiT3FrETISIyAeMEOA/ABjtfANxlwNpr3vtSWSIvH/yWvQX5FyHdq7/nq7sJgMXNFwhglmE1d4FO29at3/0W34J8GuTy7Uv5hxDnAUdvZxcA4G4j1h46rX0L8pdDujfPhBACwI3Cv67OA8sFgA2422XQaTUJqF0JoNpbkM+CiJSeBLjbdb7CBhtwHwCYew+s/dptHTaR0pNaxM6h1sdjGukd6WEDYMkImARd6LV6vq8F+TzITUQocsUso18uNiwiAwDohNUwq7xJB/Dl3V2sBfnz9TJhnMapzqIMlsEGE0yESYBO0MyAZLXLfoyiU4VfX3/W8M3/s7cg/waI/0mM36ayqgo1O67kkowm1qNPkxmAcJd29J2n9pQiI1lakg0oWQEMmaCZFJkBIfem9pyvwtE7D7gAWAYTTaUGSTOrrLLa0VS4U+ulpmVy9HC+qKMATKzjjs4AFHdIo3Dn5mWcAIz0jt4xWJKMeFBrnaGy2j/eX5oK96lzrMrWGL2jhyMDYKOJgI76GHiy+t7IU9hFAADE8lLfgvybINPH5B7WXE7jBDh6uGAZABMNI3SCTppkVlntsreW9Hsg4T1TElAp3NGQAmyAYYRJJTEZKqtC4FpeToF0gICCUSbhX87P7vY3LLGYRQyxQqe+11Brh+4ftb3sLchnUutxGskJjqQ/GBzqyFNaUsZRMC3IZ6k9D7OO8847Pg4/EwuDS/W5NHX0ZIngmHgcvSMZYMhoGAFNkgkPkeCRlwl4K8INP2YXLS+/CJmeRPk1Veh/AKFAgNsEzBOARUQuwH3AfdAJWKWHytg6QLa2GPosxH9MVSgdycPVjnSoow8KR2Zho9YnL+xKiTl6wIWDKhQZLlW1p6nWZ+elTKIlQb5qCmUYjfpQR5nR1NGz6wVFIEAhCkWEYywFkzQTFLNibvVydl5Kg6mPwhWKedQkFPdoZdY/3fJEAEBqQf5KSCXK6fuqQvFc4fBcAeXoi4NZhgFYe52w6bUDX6SpCp/0jnp538c/Kmw65tdga50ZRgCaqS6G2CjcudMrOI3TSJbbDJYMltFEE01xHTCr1pLOz8sx8RwPW+0gMBFAXSfwsPa0vJwJuQmn0eMpwplouAw6ad5NAjbpNrWDLy1i50IKt/YAsLiwXO4iYssNk7XH1kFxp2Lr+6dBSFIo0/g4yZaLnQdDLkPJCjadVaaoj0pqzXjwSUhJiX+/qvDoSc47ehssg43l9GM6FtzM0uzZ51I41o1dcc3DHl2JUTMBOpX7qE0dPVlVeCqkh+cqWDLCFOeoZlWtm/EAf8A7Oh3uURuK5crEkpU68/xnYdeC/PXn2GGgAlwV4p7Xf4reU7c8beQ5E3Krt+UAd5PrIuLK9Z8yikKReRPpgOfIM71fRGpB/iJIfvveV5DxYYYLi2OEYYTm3aStLxfscpuS/gjkdgXmK+x8OX4kQXroBH3vsEm3vcjeInYm5Lnh9sB8gZ0vS1kMATiMB2vXIvZHKFxdb5N1lxoNoz68B6/uM7QgnwCR9mNiDdIgXwn5F44l+7b9H5TvAAAAAElFTkSuQmCC">
+<small>QR scan karein aur upar wali rakam daalein. Isi phone se ho to screenshot lekar UPI app mein gallery se scan karein.</small>
+<a id="upilink" hidden></a>
 <input id="utr" inputmode="numeric" maxlength="12" placeholder="Payment ke baad 12 ank ka UTR" aria-label="UTR">
 <button class="go" id="sendutr">Request bhejo</button>
 </div>
@@ -202,7 +204,7 @@ async function shop() {
     b.textContent = '₹' + rs + ' = ' + coins + ' coin';
     b.onclick = () => {
       rupees = rs; $('pay').hidden = false;
-      $('payinfo').textContent = '₹' + rs + ' is UPI ID par bhejein: ' + d.upi;
+      $('payinfo').textContent = '₹' + rs + ' bhejein. UPI ID: ' + d.upi;
       $('upilink').href = 'upi://pay?pa=' + encodeURIComponent(d.upi) + '&pn=Milo%20Neon&am=' + rs + '&cu=INR';
     };
     return b;

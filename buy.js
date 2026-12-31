@@ -77,8 +77,13 @@ async function admin(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end('<meta name="viewport" content="width=device-width"><h1>Coin requests</h1><p>Approve sirf tab, jab bank mein isi UTR ka paisa dikhe.</p>' +
     (list.map(p => `<p><b>${esc(name(p.uid))}</b> Rs ${view(p).rupees} = ${view(p).coins} coin<br>UTR: ${esc(p.utr)}<br>${esc(p.status)}
-${p.status === 'pending' ? `<form method="post"><input type="hidden" name="id" value="${esc(p.id)}"><button name="action" value="approve">Approve</button> <button name="action" value="reject">Reject</button></form>` : ''}`).join('') || '<p>Koi request nahi'));
-}
+${p.status === 'pending' ? `<form method="post">
+<input type="hidden" name="id" value="${esc(p.id)}">
+${p.payment_verified
+  ? '<b>Payment Verified ✓</b><br><button name="action" value="approve">Approve</button>'
+  : '<button name="action" value="verify">Verify Payment</button>'}
+<button name="action" value="reject">Reject</button>
+</form>` : ''}
 
 module.exports = (req, res, url, session) => {
   const run = url.pathname === '/buy' ? buy : url.pathname === '/admin/coins' ? admin : null;

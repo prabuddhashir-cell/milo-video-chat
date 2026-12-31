@@ -83,7 +83,8 @@ ${p.payment_verified
   ? '<b>Payment Verified ✓</b><br><button name="action" value="approve">Approve</button>'
   : '<button name="action" value="verify">Verify Payment</button>'}
 <button name="action" value="reject">Reject</button>
-</form>` : ''}
+</form>` : ''}</p>`).join('') || '<p>Koi request nahi') );
+}
 
 module.exports = (req, res, url, session) => {
   const run = url.pathname === '/buy' ? buy : url.pathname === '/admin/coins' ? admin : null;

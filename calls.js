@@ -7,7 +7,8 @@ async function db(p, body) {
   if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SUPABASE_KEY;
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${p}`, { method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body) });
   if (!r.ok) throw new Error('DB ' + r.status + ' ' + await r.text());
-  return r.json();
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
 }
 
 const sign = s => crypto.createHmac('sha256', String(SUPABASE_KEY)).update(s).digest('hex');
@@ -16,6 +17,9 @@ function verify(t) {
   const [id, exp, mac] = String(t).split('.');
   return mac === sign(id + '.' + exp) && Date.now() < Number(exp) ? id : null;
 }
+
+// gift -> coin (daam sirf server tay karta hai)
+const GIFTS = new Map([['🌹', 10], ['🍫', 20], ['👑', 50]]);
 
 module.exports = ({ send, end, leaveQueue }) => {
   const live = new Map(); // creator id -> user
@@ -98,6 +102,20 @@ module.exports = ({ send, end, leaveQueue }) => {
     }
   }
 
+  async function gift(u, m) {
+    const price = GIFTS.get(m.gift), c = u.peer;
+    if (!price || !u.payer || u.busy || !c?.creator || m.match !== u.match) return;
+    u.busy = true;
+    try {
+      const coins = await db('rpc/gift', { p_uid: u.uid, p_creator: c.creator, p_coins: price });
+      if (coins < 0) return send(u, { type: 'info', text: 'Gift ke liye coin kam hain' });
+      send(u, { type: 'coins', coins });
+      const msg = { type: 'gift', gift: m.gift, coins: price };
+      send(u, { ...msg, mine: true });
+      if (u.peer === c) send(c, msg);
+    } finally { u.busy = false; }
+  }
+
   // true matlab message yahin sambhal liya
   function msg(u, m) {
     if (m.type === 'find' || m.type === 'stop') {
@@ -106,8 +124,8 @@ module.exports = ({ send, end, leaveQueue }) => {
       if (u.creator) leave(u);
       return false;
     }
-    if (!['creator', 'call', 'accept', 'reject', 'extend'].includes(m.type)) return false;
-    handle(u, m).catch(e => { console.error(e.message); info(u, 'Kuch gadbad hui'); });
+    if (!['creator', 'call', 'accept', 'reject', 'extend', 'gift'].includes(m.type)) return false;
+    (m.type === 'gift' ? gift(u, m) : handle(u, m)).catch(e => { console.error(e.message); info(u, 'Kuch gadbad hui'); });
     return true;
   }
 

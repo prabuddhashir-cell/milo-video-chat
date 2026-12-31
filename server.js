@@ -1,19 +1,30 @@
-// Milo: random video call server
-const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+// Milo Neon: random video call server + user authentication
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
 const creators = require('./creators');
+const policies = require('./policies');
+const buy = require('./buy');
 const makeCalls = require('./calls');
 
 const FREE_MS = 120000;
-const users = new Map(), blocked = new Set();
+const users = new Map();
+const blocked = new Set();
 let waiting = [];
 
 const ADMIN = process.env.ADMIN_KEY;
-const reports = [], banned = new Set();
-
 const SITE = 'https://milo-video-chat.onrender.com';
-// ---------------- USER AUTHENTICATION ----------------
 
 const authSessions = new Map();
+const loginFails = new Map();
+
+const reports = [];
+const banned = new Set();
+
+// ---------------- USER PASSWORD ----------------
 
 function hashPassword(password, salt) {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -22,6 +33,7 @@ function hashPassword(password, salt) {
 function validPassword(password, stored) {
   try {
     const [salt, hash] = stored.split(':');
+
     const actual = Buffer.from(hashPassword(password, salt), 'hex');
     const expected = Buffer.from(hash, 'hex');
 
@@ -31,6 +43,8 @@ function validPassword(password, stored) {
     return false;
   }
 }
+
+// ---------------- USER SESSION ----------------
 
 function getSession(req) {
   const cookies = String(req.headers.cookie || '');
@@ -63,6 +77,31 @@ function createSession(res, user) {
   );
 }
 
+// ---------------- WALLET ----------------
+
+async function walletRoute(req, res) {
+  const json = (status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(data));
+  };
+  const session = getSession(req);
+  if (!session) return json(401, { error: 'Login karo' });
+  try {
+    const uid = 'user:' + session.id;
+    const coins = await makeCalls.db('rpc/wallet', { p_uid: uid });
+    const q = 'ledger?uid=eq.' + encodeURIComponent(uid) + '&select=*&limit=20';
+    const rows = await makeCalls.db(q + '&order=created_at.desc').catch(() => makeCalls.db(q));
+    json(200, {
+      username: session.username,
+      coins,
+      history: rows.map(r => ({ coins: r.coins, time: r.created_at || null }))
+    });
+  } catch (e) {
+    console.error('Wallet error:', e.message);
+    json(500, { error: 'Wallet load nahi hua' });
+  }
+}
+
 // ---------------- AUTH API ----------------
 
 async function authRoute(req, res, url) {
@@ -71,6 +110,7 @@ async function authRoute(req, res, url) {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store'
     });
+
     res.end(JSON.stringify(data));
   };
 
@@ -116,6 +156,7 @@ async function authRoute(req, res, url) {
     }
 
     const data = JSON.parse(raw);
+
     const username = String(data.username || '').trim();
     const password = String(data.password || '');
 
@@ -150,7 +191,7 @@ async function authRoute(req, res, url) {
     }
 
     const lookup = await fetch(
-      `${base}/rest/v1/milo_users?username=ilike.${encodeURIComponent(username)}&select=id,username,password_hash&limit=1`,
+      `${base}/rest/v1/milo_users?username=ilike.${encodeURIComponent(username.replace(/_/g, '\\_'))}&select=id,username,password_hash&limit=1`,
       { headers }
     );
 
@@ -161,6 +202,7 @@ async function authRoute(req, res, url) {
 
     const found = await lookup.json();
 
+    // SIGNUP
     if (url.pathname === '/auth/signup') {
       if (found.length) {
         return json(409, {
@@ -169,7 +211,9 @@ async function authRoute(req, res, url) {
       }
 
       const salt = crypto.randomBytes(16).toString('hex');
-      const password_hash = salt + ':' + hashPassword(password, salt);
+
+      const password_hash =
+        salt + ':' + hashPassword(password, salt);
 
       const created = await fetch(`${base}/rest/v1/milo_users`, {
         method: 'POST',
@@ -177,11 +221,15 @@ async function authRoute(req, res, url) {
           ...headers,
           Prefer: 'return=representation'
         },
-        body: JSON.stringify({ username, password_hash })
+        body: JSON.stringify({
+          username,
+          password_hash
+        })
       });
 
       if (!created.ok) {
         console.error('Signup database error:', await created.text());
+
         return json(400, {
           error: 'Account create nahi hua. Dobara try karo.'
         });
@@ -190,7 +238,9 @@ async function authRoute(req, res, url) {
       const rows = await created.json();
 
       if (!rows.length) {
-        return json(500, { error: 'Account create nahi hua.' });
+        return json(500, {
+          error: 'Account create nahi hua.'
+        });
       }
 
       createSession(res, rows[0]);
@@ -201,14 +251,24 @@ async function authRoute(req, res, url) {
       });
     }
 
+    // LOGIN
     const user = found[0];
 
+    const who = username.toLowerCase();
+    const f = loginFails.get(who);
+
+    if (f && f.n >= 10 && Date.now() < f.until) {
+      return json(429, { error: '15 minute baad try karo.' });
+    }
+
     if (!user || !validPassword(password, user.password_hash)) {
+      loginFails.set(who, { n: f && Date.now() < f.until ? f.n + 1 : 1, until: Date.now() + 900000 });
       return json(401, {
         error: 'Username ya password galat hai.'
       });
     }
 
+    loginFails.delete(who);
     createSession(res, user);
 
     return json(200, {
@@ -218,17 +278,31 @@ async function authRoute(req, res, url) {
 
   } catch (error) {
     console.error('Auth error:', error.message);
+
     return json(500, {
       error: 'Server error. Dobara try karo.'
     });
   }
 }
-const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+// ---------------- COMMON FUNCTIONS ----------------
+
+const esc = t => String(t).replace(/[&<>"']/g, c =>
+  '&#' + c.charCodeAt(0) + ';'
+);
 
 function login(req) {
-  const t = Buffer.from(String(req.headers.authorization || '').split(' ')[1] || '', 'base64').toString();
+  const t = Buffer.from(
+    String(req.headers.authorization || '').split(' ')[1] || '',
+    'base64'
+  ).toString();
+
   const i = t.indexOf(':');
-  return { name: t.slice(0, i).trim().slice(0, 30), pass: t.slice(i + 1) };
+
+  return {
+    name: t.slice(0, i).trim().slice(0, 30),
+    pass: t.slice(i + 1)
+  };
 }
 
 function ask(res, realm) {
@@ -236,6 +310,7 @@ function ask(res, realm) {
     'WWW-Authenticate': `Basic realm="${realm}", charset="UTF-8"`,
     'Content-Type': 'text/plain; charset=utf-8'
   });
+
   res.end('Login zaroori hai');
 }
 
@@ -245,7 +320,9 @@ function admin(req, res, url) {
     return res.end('ADMIN_KEY set nahi hai');
   }
 
-  if (login(req).pass !== ADMIN) return ask(res, 'Milo Admin');
+  if (login(req).pass !== ADMIN) {
+    return ask(res, 'Milo Admin');
+  }
 
   if (req.method === 'POST') {
     if (req.headers['sec-fetch-site'] !== 'same-origin') {
@@ -253,10 +330,13 @@ function admin(req, res, url) {
       return res.end();
     }
 
-    const r = reports.find(x => x.id === url.searchParams.get('id'));
+    const r = reports.find(x =>
+      x.id === url.searchParams.get('id')
+    );
 
     if (r) {
       banned.add(r.uid);
+
       for (const u of users.values()) {
         if (u.uid === r.uid) end(u, 'ban');
       }
@@ -266,30 +346,58 @@ function admin(req, res, url) {
     return res.end();
   }
 
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8'
+  });
 
-  res.end('<meta name="viewport" content="width=device-width"><h1>Milo Admin</h1><p>Online: ' + users.size + '</p>' +
-    (reports.map(r => `<p>${esc(r.time)}<br>${esc(r.by)} ne <b>${esc(r.name)}</b> ko report kiya
-    ${banned.has(r.uid) ? '(banned)' : `<form method="post" action="/admin/ban?id=${r.id}"><button>Ban karo</button></form>`}`).join('') || '<p>Koi report nahi'));
+  res.end(
+    '<meta name="viewport" content="width=device-width">' +
+    '<h1>Milo Admin</h1><p>Online: ' + users.size + '</p>' +
+    (
+      reports.map(r =>
+        `<p>${esc(r.time)}<br>${esc(r.by)} ne <b>${esc(r.name)}</b> ko report kiya
+        ${banned.has(r.uid)
+          ? '(banned)'
+          : `<form method="post" action="/admin/ban?id=${r.id}"><button>Ban karo</button></form>`}`
+      ).join('') || '<p>Koi report nahi'
+    )
+  );
 }
 
-const send = (u, m) => u && u.res.write(`data: ${JSON.stringify(m)}\n\n`);
+const send = (u, m) =>
+  u && !u.res.destroyed &&
+  u.res.write(`data: ${JSON.stringify(m)}\n\n`);
+
 const key = (a, b) => [a, b].sort().join('|');
 
 function end(u, reason) {
   waiting = waiting.filter(x => x !== u);
+
   const p = u.peer;
+
   if (!p) return;
 
   clearTimeout(u.timer);
   clearTimeout(p.timer);
+
   u.peer = p.peer = null;
 
   send(u, { type: 'end', reason });
   send(p, { type: 'end', reason });
 }
 
-const calls = makeCalls({ send, end, leaveQueue: u => waiting = waiting.filter(x => x !== u) });
+const calls = makeCalls({
+  send,
+  end,
+  leaveQueue: u => waiting = waiting.filter(x => x !== u)
+});
+
+// login ho to wallet account ka, warna browser ka
+function walletId(req, url) {
+  const device = String(url.searchParams.get('uid')).slice(0, 64).replace(/^user:/i, '');
+  const session = getSession(req);
+  return session && !banned.has(device) ? 'user:' + session.id : device;
+}
 
 function find(u) {
   end(u, 'next');
@@ -298,7 +406,10 @@ function find(u) {
     return send(u, { type: 'end', reason: 'ban' });
   }
 
-  const p = waiting.find(x => x.uid !== u.uid && !blocked.has(key(x.uid, u.uid)));
+  const p = waiting.find(x =>
+    x.uid !== u.uid &&
+    !blocked.has(key(x.uid, u.uid))
+  );
 
   if (!p) {
     waiting.push(u);
@@ -309,16 +420,33 @@ function find(u) {
 
   u.peer = p;
   p.peer = u;
+
   u.last = p;
   p.last = u;
 
   u.match = p.match = crypto.randomUUID();
 
-  u.timer = p.timer = setTimeout(() => end(u, 'time'), FREE_MS);
+  u.timer = p.timer = setTimeout(
+    () => end(u, 'time'),
+    FREE_MS
+  );
 
-  send(u, { type: 'match', match: u.match, caller: true, ms: FREE_MS });
-  send(p, { type: 'match', match: u.match, caller: false, ms: FREE_MS });
+  send(u, {
+    type: 'match',
+    match: u.match,
+    caller: true,
+    ms: FREE_MS
+  });
+
+  send(p, {
+    type: 'match',
+    match: u.match,
+    caller: false,
+    ms: FREE_MS
+  });
 }
+
+// ---------------- HTTP SERVER ----------------
 
 http.createServer((req, res) => {
   let url;
@@ -330,12 +458,18 @@ http.createServer((req, res) => {
     return res.end();
   }
 
-if (url.pathname.startsWith('/auth/')) {
-  return authRoute(req, res, url);
-}
+  // AUTH ROUTES - creators se pehle
+  if (url.pathname.startsWith('/auth/')) {
+    return authRoute(req, res, url);
+  }
 
-if (creators(req, res, url)) return;
-  // Google sitemap
+  if (url.pathname === '/wallet') return walletRoute(req, res);
+
+  if (buy(req, res, url, getSession(req))) return;
+  if (creators(req, res, url)) return;
+  if (policies(req, res, url)) return;
+
+  // GOOGLE SITEMAP
   if (url.pathname === '/sitemap.xml') {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -352,7 +486,7 @@ if (creators(req, res, url)) return;
     return res.end(req.method === 'HEAD' ? undefined : xml);
   }
 
-  // Search engine instructions
+  // ROBOTS
   if (url.pathname === '/robots.txt') {
     const robots = `User-agent: *
 Allow: /
@@ -371,24 +505,34 @@ Sitemap: ${SITE}/sitemap.xml
     return res.end(req.method === 'HEAD' ? undefined : robots);
   }
 
-  if (url.pathname.startsWith('/admin')) return admin(req, res, url);
+  if (url.pathname.startsWith('/admin')) {
+    return admin(req, res, url);
+  }
 
   if (url.pathname === '/online') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.writeHead(200, {
+      'Content-Type': 'text/plain'
+    });
+
     return res.end(String(users.size));
   }
 
   if (url.pathname === '/creators/live') {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store'
+    });
+
     return res.end(JSON.stringify(calls.list()));
   }
 
+  // SERVER EVENTS
   if (url.pathname === '/events') {
     const id = crypto.randomUUID();
 
     const u = {
       res,
-      uid: String(url.searchParams.get('uid')).slice(0, 64),
+      uid: walletId(req, url),
       peer: null,
       name: ''
     };
@@ -402,7 +546,10 @@ Sitemap: ${SITE}/sitemap.xml
 
     send(u, { type: 'hello', id });
 
-    const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+    const ping = setInterval(
+      () => res.write(': ping\n\n'),
+      20000
+    );
 
     req.on('close', () => {
       clearInterval(ping);
@@ -414,11 +561,13 @@ Sitemap: ${SITE}/sitemap.xml
     return;
   }
 
+  // MESSAGES
   if (url.pathname === '/msg' && req.method === 'POST') {
     let body = '';
 
     req.on('data', d => {
       body += d;
+
       if (body.length > 50000) req.destroy();
     });
 
@@ -438,11 +587,16 @@ Sitemap: ${SITE}/sitemap.xml
         }
 
         if (m.type === 'find') {
-          if (m.name) u.name = String(m.name).trim().slice(0, 30);
+          if (m.name) {
+            u.name = String(m.name).trim().slice(0, 30);
+          }
+
           find(u);
         }
 
-        if (m.type === 'stop') end(u, 'stop');
+        if (m.type === 'stop') {
+          end(u, 'stop');
+        }
 
         if (m.type === 'chat' && u.peer && m.match === u.match) {
           send(u.peer, {
@@ -463,11 +617,19 @@ Sitemap: ${SITE}/sitemap.xml
         const t = u.peer || u.last;
 
         if (m.type === 'report' && t) {
-          console.log('REPORT', new Date().toISOString(), u.uid, '->', t.uid);
+          console.log(
+            'REPORT',
+            new Date().toISOString(),
+            u.uid,
+            '->',
+            t.uid
+          );
 
           reports.push({
             id: crypto.randomUUID(),
-            time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            time: new Date().toLocaleString('en-IN', {
+              timeZone: 'Asia/Kolkata'
+            }),
             by: u.name,
             name: t.name,
             uid: t.uid
@@ -494,11 +656,21 @@ Sitemap: ${SITE}/sitemap.xml
     return;
   }
 
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-
-  fs.readFile(path.join(__dirname, 'public', 'index.html'), 'utf8', (err, html) => {
-    if (err) return res.end('index.html nahi mila');
-    res.end(html);
+  // HOME PAGE
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8'
   });
 
-}).listen(process.env.PORT || 3000, () => console.log('Milo chal raha hai'));
+  fs.readFile(
+    path.join(__dirname, 'public', 'index.html'),
+    'utf8',
+    (err, html) => {
+      if (err) return res.end('index.html nahi mila');
+      res.end(html);
+    }
+  );
+
+}).listen(
+  process.env.PORT || 3000,
+  () => console.log('Milo chal raha hai')
+);

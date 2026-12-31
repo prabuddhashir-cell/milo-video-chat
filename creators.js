@@ -4,6 +4,7 @@ const { token, db: api } = require('./calls');
 
 const { SUPABASE_URL, SUPABASE_KEY, ADMIN_KEY } = process.env;
 const fails = new Map();
+const { shell, stats, adminCheck } = require('./dash');
 
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
@@ -28,13 +29,9 @@ function login(req) {
   return { user: t.slice(0, i).trim().toLowerCase(), pass: t.slice(i + 1) };
 }
 
-function page(res, html, code = 200) {
+function page(res, html, code = 200, role, path) {
   res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Milo Neon Creator</title>
-<style>body{max-width:420px;margin:auto;padding:16px;background:#140f2e;color:#fff;font:16px system-ui}
-input,button{font:inherit;padding:12px;border:0;border-radius:12px;margin:4px 0}input:not([type=checkbox]){width:100%;box-sizing:border-box}
-button{background:#ffc43d;color:#140f2e;font-weight:700}a{color:#ffc43d}</style>${html}`);
+  res.end(shell(html, role, path));
 }
 
 function ask(res, realm) {
@@ -57,7 +54,10 @@ async function route(req, res, url) {
 
   if (p === '/admin/creators') {
     if (!ADMIN_KEY) return page(res, 'ADMIN_KEY set nahi hai', 404);
-  if (login(req).pass.trim() !== String(ADMIN_KEY).trim()) return ask(res, 'Milo Admin');    if (post) {
+    const a = adminCheck(req, login(req).pass, ADMIN_KEY);
+    if (a === 'locked') return page(res, '15 minute baad try karo', 429);
+    if (a !== 'ok') return ask(res, 'Milo Admin');
+    if (post) {
       const f = await form(req), id = f.get('id'), status = f.get('status');
       const photo = f.get('photo');
       if (/^[0-9a-f-]{36}$/.test(id) && ['approved', 'rejected'].includes(status))
@@ -67,8 +67,11 @@ async function route(req, res, url) {
       return go(res, p);
     }
     const list = await db('?select=id,username,name,contact,status,online,photo,photo_ok&order=created_at.desc&limit=200');
-    return page(res, '<h1>Creators</h1>' + (list.map(c => `<p><b>${esc(c.name)}</b> (${esc(c.username)})<br>${esc(c.contact)}<br>${c.status}
-<form method="post"><input type="hidden" name="id" value="${c.id}"><button name="status" value="approved">Approve</button> <button name="status" value="rejected">Reject</button>${c.photo ? `<br><img src="${esc(c.photo)}" width="150" alt="photo"><br>${c.photo_ok ? '(photo approved)' : '<button name="photo" value="ok">Photo approve</button>'} <button name="photo" value="remove">Photo hatao</button>` : ''}</form>`).join('') || 'Koi application nahi'));
+    const count = s => list.filter(x => x.status === s).length;
+    const rank = x => x.status === 'pending' ? 0 : x.photo && !x.photo_ok ? 1 : 2;
+    const cards = [...list].sort((a, b) => rank(a) - rank(b)).map(c => `<div class="card"><span class="badge ${esc(c.status)}">${esc(c.status)}</span><h2>${esc(c.name)}</h2><small>@${esc(c.username)}<br>${esc(c.contact)}</small>
+<form method="post"><input type="hidden" name="id" value="${c.id}">${c.photo ? `<img src="${esc(c.photo)}" alt="photo">${c.photo_ok ? '<small>Photo approved</small><br>' : '<button name="photo" value="ok">Photo approve</button> '}<button class="alt" name="photo" value="remove">Photo hatao</button><br>` : ''}<button name="status" value="approved">Approve</button> <button class="alt" name="status" value="rejected">Reject</button></form></div>`).join('');
+    return page(res, '<h1>Creators</h1>' + stats([['Total', list.length], ['Pending', count('pending')], ['Approved', count('approved')], ['Photo pending', list.filter(x => x.photo && !x.photo_ok).length]]) + `<div class="grid">${cards || 'Koi application nahi'}</div>`, 200, 'admin', p);
   }
 
   if (p === '/creator/apply' && post) {
@@ -111,10 +114,9 @@ async function route(req, res, url) {
       return page(res, 'Photo mil gayi');
     }
    const earned = await api('rpc/creator_available', { p_creator: c.id });
-    return page(res, `<h1>Namaste ${esc(c.name)}</h1><p><a href="/#live=${token(c.id)}"><button>Live jao</button></a></p>
-Available Coins: <b>${earned} coins</b>
-<h2>Aapki photo</h2><p>${c.photo ? (c.photo_ok ? 'Approved' : 'Approval ka wait') : 'Abhi koi photo nahi'}</p>
-<p>Sirf apni khud ki, kapdon wali photo lagayein.</p><input type="file" id="f" accept="image/*"><p id="s"></p>
+    return page(res, `<h1>Namaste ${esc(c.name)}</h1>${stats([['Available coins', earned], ['Account', 'Approved'], ['Photo', c.photo ? (c.photo_ok ? 'Approved' : 'Pending') : 'Nahi hai']])}
+<div class="grid"><div class="card"><h2>Live jao</h2><p><small>Camera chalu karke calls lo.</small></p><a class="btn" href="/#live=${token(c.id)}">Live jao</a></div>
+<div class="card"><h2>Aapki photo</h2>${c.photo ? `<img src="${esc(c.photo)}" alt="Aapki photo">` : ''}<p><small>Sirf apni khud ki, kapdon wali photo lagayein.</small></p><input type="file" id="f" accept="image/*"><p id="s"></p></div></div>
 <script>
 const f = document.getElementById('f'), s = document.getElementById('s');
 f.onchange = async () => {
@@ -127,7 +129,7 @@ f.onchange = async () => {
     s.textContent = r.ok ? 'Photo mil gayi. Admin approve karega.' : 'Upload nahi hui';
   } catch { s.textContent = 'Ye photo nahi khul payi'; }
 };
-</script>`);
+</script>`, 200, 'creator', '/creator/me');
   }
 
   if (p === '/creator') return page(res, `<h1>Creator bano</h1><form method="post" action="/creator/apply">

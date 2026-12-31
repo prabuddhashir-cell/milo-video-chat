@@ -61,6 +61,7 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 <button class="go" id="begin">Shuru karo</button>
 <div id="err" role="alert"></div>
 <small>Sirf 18+. Gandi harkat par ban.</small>
+<small><a href="/terms" style="color:#ffc43d">Terms</a> | <a href="/privacy" style="color:#ffc43d">Privacy</a> | <a href="/refund" style="color:#ffc43d">Refund</a> | <a href="/contact" style="color:#ffc43d">Contact</a></small>
   <a href="/creator" style="color:#ffc43d;font-weight:700">Creator bano</a>
   <div style="text-align:left">
 <h2>Milo Neon kaise kaam karta hai?</h2>
@@ -83,6 +84,27 @@ h2{font-size:1.1rem;margin:12px 0 4px}
 <button class="go" id="random">🎲 Random video call</button>
 <h2>🟢 Live Creators</h2>
 <div id="creators"><p>Live creators check ho rahe hain...</p></div>
+<div id="wallet">
+<h2>👛 Mera wallet</h2>
+<div id="guest" style="display:grid;gap:8px">
+<small>Login karo to coins aapke account mein rahenge, kisi bhi phone par.</small>
+<input id="user" maxlength="20" placeholder="Username" autocomplete="username" aria-label="Username">
+<input id="pass" type="password" maxlength="128" placeholder="Password (8+ akshar)" autocomplete="current-password" aria-label="Password">
+<div class="row"><button id="login">Login</button><button class="go" id="signup">Naya account</button></div>
+</div>
+<div id="member" hidden><p id="who"></p>
+<div id="shop" style="display:grid;gap:8px">
+<b>Coin kharidein</b><div class="row" id="packs"></div>
+<div id="pay" style="display:grid;gap:8px" hidden>
+<div id="payinfo" style="overflow-wrap:anywhere"></div>
+<a id="upilink" style="color:#ffc43d;font-weight:700">UPI app kholein</a>
+<input id="utr" inputmode="numeric" maxlength="12" placeholder="Payment ke baad 12 ank ka UTR" aria-label="UTR">
+<button class="go" id="sendutr">Request bhejo</button>
+</div>
+<div id="buymsg" role="status"></div>
+</div><div id="history"></div><button id="logout">Logout</button></div>
+<div id="walleterr" role="alert"></div>
+</div>
 <button id="back">Wapas</button>
 <div id="homeerr" role="alert"></div>
 </section>
@@ -114,7 +136,10 @@ function startClock(ms) {
 async function handle(m) {
   if (m.type === 'coins') $('coins').textContent = $('homecoins').textContent = '🪙 ' + m.coins;
   if (m.type === 'ask') bubble('Saamne wala 1 minute badhana chahta hai (uske coin katenge). Haan ke liye +1 minute dabao.');
-  if (m.type === 'nocoins') bubble('Coin khatam ho gaye.');
+  if (m.type === 'nocoins') {
+    if (match) bubble('Coin khatam ho gaye.');
+    else { $('stop').onclick(); $('walleterr').textContent = 'Coin khatam. Login karke yahan coin kharidein.'; $('wallet').scrollIntoView(); }
+  }
   if (m.type === 'time' && m.match === match) { startClock(m.ms); bubble('1 minute badh gaya.'); }
   if (m.type === 'hello') { close(); id = m.id; if (live && stream) post({ type: 'creator', token: live }); }
   if (m.type === 'live') say('Aap live ho. Call request ka wait karo.');
@@ -142,7 +167,70 @@ async function handle(m) {
     if (m.data.sdp.type === 'offer') { await pc.setLocalDescription(); post({ type: 'signal', match, data: { sdp: pc.localDescription } }); }
   }
 }
-new EventSource('/events?uid=' + uid).onmessage = e => chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+let events;
+function connect() {
+  events?.close();
+  events = new EventSource('/events?uid=' + uid);
+  events.onmessage = e => chain = chain.then(() => handle(JSON.parse(e.data))).catch(console.error);
+}
+connect();
+async function wallet() {
+  try {
+    const r = await fetch('/wallet', { cache: 'no-store' });
+    if (r.status !== 401 && !r.ok) throw new Error();
+    $('guest').hidden = r.ok; $('member').hidden = !r.ok;
+    if (!r.ok) return $('homecoins').textContent = '';
+    const w = await r.json();
+    $('homecoins').textContent = '🪙 ' + w.coins;
+    $('who').textContent = w.username + ' ke coins: ' + w.coins;
+    $('history').replaceChildren(...w.history.map(h => {
+      const p = document.createElement('p');
+      p.textContent = '-' + h.coins + ' coin' + (h.time ? ', ' + new Date(h.time).toLocaleString('en-IN') : '');
+      return p;
+    }));
+    shop();
+  } catch { $('walleterr').textContent = 'Wallet load nahi hua'; }
+}
+let rupees = 0;
+async function shop() {
+  const r = await fetch('/buy', { cache: 'no-store' });
+  $('shop').hidden = !r.ok;
+  if (!r.ok) return;
+  const d = await r.json();
+  $('packs').replaceChildren(...d.packs.map(([rs, coins]) => {
+    const b = document.createElement('button');
+    b.textContent = '₹' + rs + ' = ' + coins + ' coin';
+    b.onclick = () => {
+      rupees = rs; $('pay').hidden = false;
+      $('payinfo').textContent = '₹' + rs + ' is UPI ID par bhejein: ' + d.upi;
+      $('upilink').href = 'upi://pay?pa=' + encodeURIComponent(d.upi) + '&pn=Milo%20Neon&am=' + rs + '&cu=INR';
+    };
+    return b;
+  }));
+  const last = d.list[0];
+  if (last) $('buymsg').textContent = 'Pichhli request: ₹' + last.rupees + ', ' + ({ pending: 'jaanch baaki', approved: 'coin jud gaye', rejected: 'reject hui' })[last.status];
+}
+$('sendutr').onclick = async () => {
+  try {
+    const r = await fetch('/buy', { method: 'POST', body: JSON.stringify({ rupees, utr: $('utr').value }) });
+    const d = await r.json();
+    if (!r.ok) return $('buymsg').textContent = d.error;
+    $('utr').value = ''; $('pay').hidden = true;
+    $('buymsg').textContent = 'Request mil gayi. Payment check hone par coin judenge.';
+  } catch { $('buymsg').textContent = 'Network check karo'; }
+};
+async function auth(path) {
+  $('walleterr').textContent = '';
+  try {
+    const r = await fetch('/auth/' + path, { method: 'POST', body: JSON.stringify({ username: $('user').value, password: $('pass').value }) });
+    const d = await r.json();
+    if (!r.ok) return $('walleterr').textContent = d.error;
+    $('pass').value = ''; connect(); wallet();
+  } catch { $('walleterr').textContent = 'Network check karo'; }
+}
+$('login').onclick = () => auth('login');
+$('signup').onclick = () => auth('signup');
+$('logout').onclick = () => auth('logout').then(() => { connect(); wallet(); });
 async function online() {
   try { const n = Number(await (await fetch('/online')).text()); if (n > 0) { $('online').textContent = '🟢 ' + n + ' online'; $('online').hidden = false; } } catch {}
 }
@@ -191,7 +279,7 @@ function valid() {
   if (!$('age').checked) return fail('Pehle 18+ tick karo');
   return true;
 }
-function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); }
+function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); wallet(); }
 creatorList(); setInterval(creatorList, 10000);
 function chat() { const t = $('text').value.trim(); if (!t || !match) return; post({ type: 'chat', match, text: t }); bubble(t, true); $('text').value = ''; }
 $('send').onclick = chat;

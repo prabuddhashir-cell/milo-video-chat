@@ -282,6 +282,21 @@ function valid() {
   return true;
 }
 function goHome() { show('home'); $('hello').textContent = 'Namaste ' + $('name').value.trim(); creatorList(); wallet(); }
+  async function restoreHome() {
+  try {
+    const r = await fetch('/wallet', { cache: 'no-store' });
+    if (r.ok) {
+      const w = await r.json();
+      $('hello').textContent = 'Namaste ' + w.username;
+      show('home');
+      await wallet();
+      creatorList();
+    }
+  } catch (e) {
+    console.error('Session restore failed', e);
+  }
+}
+restoreHome();
 creatorList(); setInterval(creatorList, 10000);
 function chat() { const t = $('text').value.trim(); if (!t || !match) return; post({ type: 'chat', match, text: t }); bubble(t, true); $('text').value = ''; }
 $('send').onclick = chat;

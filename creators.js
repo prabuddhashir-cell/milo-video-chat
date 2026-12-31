@@ -112,7 +112,7 @@ async function route(req, res, url) {
     }
    const earned = await api('rpc/creator_available', { p_creator: c.id });
     return page(res, `<h1>Namaste ${esc(c.name)}</h1><p><a href="/#live=${token(c.id)}"><button>Live jao</button></a></p>
-<p>Kamai: <b>${earned} test coin</b><br>Aapka hissa: ${c.share_percent}%</p>
+Available Coins: <b>${earned} coins</b>
 <h2>Aapki photo</h2><p>${c.photo ? (c.photo_ok ? 'Approved' : 'Approval ka wait') : 'Abhi koi photo nahi'}</p>
 <p>Sirf apni khud ki, kapdon wali photo lagayein.</p><input type="file" id="f" accept="image/*"><p id="s"></p>
 <script>

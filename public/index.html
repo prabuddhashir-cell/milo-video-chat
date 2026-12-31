@@ -354,14 +354,17 @@ function valid() {
 function goHome() { show('home'); $('hello').textContent = 'Namaste ' + chatName(); creatorList(); wallet(); }
   async function restoreHome() {
   try {
-    const r = await fetch('/wallet', { cache: 'no-store' });
-    if (r.ok) {
-      const w = await r.json();
-      currentUsername = String(w.username || '').trim();
-      if (currentUsername) { $('name').value = currentUsername; $('age').checked = true; }
-      $('hello').textContent = 'Namaste ' + (currentUsername || 'Milo Neon user');
+    // Restore the logged-in session first. Wallet/database errors must not
+    // send a valid user back to the name + 18+ welcome screen.
+    const r = await fetch('/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+    const session = r.ok ? await r.json() : { loggedIn: false };
+    if (session.loggedIn && session.username) {
+      currentUsername = String(session.username).trim();
+      $('name').value = currentUsername;
+      $('age').checked = true;
+      $('hello').textContent = 'Namaste ' + currentUsername;
       show('home');
-      await wallet();
+      wallet().catch(e => console.error('Wallet restore failed', e));
       creatorList();
     }
   } catch (e) {
@@ -380,8 +383,47 @@ $('cam').onclick = () => toggle($('cam'), stream.getVideoTracks()[0], 'Camera');
 $('more').onclick = () => { if (match) post({ type: 'extend', match }); };
 $('next').onclick = () => post({ type: 'find', name: chatName() });
 $('report').onclick = () => post({ type: 'report' });
-$('stop').onclick = () => { post({ type: 'stop' }); if (live) return sending.then(() => location.href = '/creator/me');
-  close(); stream?.getTracks().forEach(t => t.stop()); stream = null; want = null; goHome(); };
+async function stopCall() {
+  const oldId = id;
+  // Tell the server/other participant to end the match, without waiting for
+  // the normal message queue before shutting down this device's camera.
+  if (oldId) {
+    fetch('/msg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: oldId, type: 'stop' }),
+      keepalive: true
+    }).catch(() => {});
+  }
+  clearInterval(clock);
+  try { pc?.close(); } catch {}
+  pc = null;
+  match = null;
+  $('remote').srcObject = null;
+  $('local').srcObject = null;
+  if (stream) {
+    stream.getTracks().forEach(track => { try { track.stop(); } catch {} });
+    stream = null;
+  }
+  $('gifts').hidden = true;
+  $('req').hidden = true;
+  want = null;
+  if (live) {
+    setTimeout(() => { location.href = '/creator/me'; }, 150);
+    return;
+  }
+  goHome();
+}
+$('stop').onclick = stopCall;
+// If the user refreshes/closes the tab during a call, release the camera and
+// notify the other participant/server as well.
+window.addEventListener('pagehide', () => {
+  if (id) {
+    try { navigator.sendBeacon('/msg', new Blob([JSON.stringify({ id, type: 'stop' })], { type: 'application/json' })); } catch {}
+  }
+  stream?.getTracks().forEach(track => { try { track.stop(); } catch {} });
+  try { pc?.close(); } catch {}
+});
 
 // Dashboard navigation layer — keeps the existing API and call logic intact.
 function activateTab(tab) {

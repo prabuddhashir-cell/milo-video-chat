@@ -177,6 +177,20 @@ function client() {
     if (m.type === 'match' && m.rate) $('more').textContent = '+1 minute (' + m.rate + ' coin)';
   };
 
+  // creator dashboard se website par aaye to wahi 3 button upar dikhein
+  let fromCreator = false;
+  try {
+    if (new URL(document.referrer).pathname.startsWith('/creator/')) sessionStorage.creatorNav = '1';
+    fromCreator = sessionStorage.creatorNav === '1';
+  } catch {}
+  if (fromCreator && !live) {
+    style.textContent += '#cnav{display:flex;gap:6px;padding:10px 12px;background:#120d23;border-bottom:1px solid #ffffff17}#cnav a{padding:9px 12px;border-radius:12px;color:#fff;background:#21183b;text-decoration:none}body:has(#call:not([hidden])) #cnav{display:none}';
+    const nav = document.createElement('nav');
+    nav.id = 'cnav';
+    nav.innerHTML = '<a href="/">Milo Neon</a><a href="/creator/me">Dashboard</a><a href="/">Website</a>';
+    document.body.prepend(nav);
+  }
+
   check();
 }
 

@@ -4,6 +4,8 @@ const { db } = require('./calls');
 const { shell, adminCheck } = require('./dash');
 const { ADMIN_KEY } = process.env;
 const RATE = Number(process.env.PAYOUT_RATE) || 0; // 1 coin = kitne rupaye
+const MIN = Math.max(1, parseInt(process.env.PAYOUT_MIN, 10) || 100);
+const LABEL = { requested: 'Pending', approved: 'Approved', paid: 'Paid', rejected: 'Rejected' };
 const fails = new Map();
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const form = req => new Promise((ok, no) => {
@@ -29,14 +31,15 @@ async function run(req, res, p) {
     if (a === 'locked') return page('15 minute baad try karo', 429, 'admin');
     if (a !== 'ok') return ask();
     if (post) {
-      const f = await form(req), ok = f.get('action') === 'paid', ref = (f.get('ref') || '').trim().slice(0, 40);
-      if (ok && !ref) return page('Payment reference (UTR) daalo', 400, 'admin');
-      await db('rpc/decide_payout', { p_id: Number(f.get('id')), p_ok: ok, p_ref: ref });
+      const f = await form(req), action = f.get('action'), ref = (f.get('ref') || '').trim().slice(0, 40);
+      if (!['approved', 'paid', 'rejected'].includes(action)) return page('Galat action', 400, 'admin');
+      if (action === 'paid' && !ref) return page('Payment reference (UTR) daalo', 400, 'admin');
+      await db('rpc/decide_payout', { p_id: Number(f.get('id')), p_action: action, p_ref: ref });
       return back();
     }
     const [r, list] = await Promise.all([db('rpc/platform_report', {}), db('payout_requests?select=*,creator_id&order=created_at.desc&limit=100')]);
-    return page(`<h1>Withdrawals</h1><p>Total kharch: ${r.spent} coin · Creator: ${r.creator} · Platform: ${r.platform}</p>` + list.map(x => `<div class="card"><b>Rs ${esc(x.amount_rupees)}</b> (${esc(x.coins_requested)} coin) · ${esc(x.status)}<br><small>Creator ${esc(x.creator_id)} ${esc(x.payment_reference)}</small>
-${x.status === 'requested' ? `<form method="post"><input type="hidden" name="id" value="${x.id}"><input name="ref" placeholder="UPI UTR"><button name="action" value="paid">Paid mark karo</button> <button class="alt" name="action" value="rejected">Reject</button></form>` : ''}</div>`).join(''), 200, 'admin');
+    return page(`<h1>Withdrawals</h1><p>Total kharch: ${r.spent} coin · Creator: ${r.creator} · Platform: ${r.platform}</p>` + list.map(x => `<div class="card"><b>Rs ${esc(x.amount_rupees)}</b> (${esc(x.coins_requested)} coin) · ${esc(LABEL[x.status] || x.status)}<br>UPI: <b>${esc(x.upi_id)}</b><br><small>Creator ${esc(x.creator_id)}<br>UTR: ${esc(x.payment_reference)} · ${esc(new Date(x.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}</small>
+${['requested', 'approved'].includes(x.status) ? `<form method="post"><input type="hidden" name="id" value="${x.id}">${x.status === 'requested' ? '<button name="action" value="approved">Approve</button>' : '<input name="ref" placeholder="UPI UTR"><button name="action" value="paid">Paid mark karo</button>'} <button class="alt" name="action" value="rejected">Reject</button></form>` : ''}</div>`).join(''), 200, 'admin');
   }
 
   if (!/^[a-z0-9_]{3,20}$/.test(user)) return ask();
@@ -50,17 +53,18 @@ ${x.status === 'requested' ? `<form method="post"><input type="hidden" name="id"
   }
   fails.delete(user);
   if (post) {
-    const coins = Number((await form(req)).get('coins'));
-    if (!RATE || !Number.isInteger(coins) || coins < 100) return page('Kam se kam 100 coin', 400);
-    const ok = await db('rpc/request_payout', { p_creator: c.id, p_coins: coins, p_rate: RATE });
+    const body = await form(req), coins = Number(body.get('coins')), upi = (body.get('upi') || '').trim();
+    if (!RATE || !Number.isInteger(coins) || coins < MIN) return page('Kam se kam ' + MIN + ' coin', 400);
+    if (!/^[\w.-]{2,60}@[a-zA-Z]{2,30}$/.test(upi)) return page('UPI ID sahi daalo', 400);
+    const ok = await db('rpc/request_payout', { p_creator: c.id, p_coins: coins, p_rate: RATE, p_upi: upi });
     return ok ? back() : page('Itne withdrawable coins nahi hain', 400);
   }
   const [[w], list] = await Promise.all([
     db(`creator_wallets?creator_id=eq.${c.id}&select=withdrawable_coins`),
     db(`payout_requests?creator_id=eq.${c.id}&order=created_at.desc&limit=30`)
   ]);
-  page(`<h1>Withdrawal</h1><p>Withdraw ho sakte hain: <b>${w?.withdrawable_coins || 0}</b> coin</p>${RATE ? `<form method="post"><input name="coins" type="number" min="100" placeholder="Coins (min 100)" required> <button>Request bhejo</button></form><p><small>1 coin = Rs ${RATE}</small></p>` : '<p>Withdrawal abhi band hai.</p>'}
-<h2>History</h2>${list.map(x => `<p>${esc(x.coins_requested)} coin · Rs ${esc(x.amount_rupees)} · ${esc(x.status)}</p>`).join('') || '<p>Koi request nahi'}<p><a href="/creator/me">Wapas</a></p>`);
+  page(`<h1>Withdrawal</h1><p>Withdraw ho sakte hain: <b>${w?.withdrawable_coins || 0}</b> coin</p>${RATE ? `<form method="post"><input name="coins" id="c" type="number" min="${MIN}" placeholder="Coins (min ${MIN})" required oninput="a.textContent = (this.value * ${RATE}).toFixed(2)"> <input name="upi" placeholder="Aapki UPI ID" maxlength="90" required> <p>Milenge: Rs <b id="a">0</b></p><button>Request bhejo</button></form><p><small>1 coin = Rs ${RATE}</small></p>` : '<p>Withdrawal abhi band hai.</p>'}
+<h2>History</h2>${list.map(x => `<p>${esc(x.coins_requested)} coin · Rs ${esc(x.amount_rupees)} · ${esc(LABEL[x.status] || x.status)} · ${esc(x.upi_id)} ${esc(x.payment_reference)}</p>`).join('') || '<p>Koi request nahi'}<p><a href="/creator/me">Wapas</a></p>`);
 }
 
 module.exports = (req, res, url) => {

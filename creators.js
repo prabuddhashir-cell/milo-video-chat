@@ -113,7 +113,6 @@ async function route(req, res, url) {
       await db('?id=eq.' + c.id, 'PATCH', { photo, photo_ok: false });
       return page(res, 'Photo mil gayi');
     }
-        const [w] = await api('creator_wallets?creator_id=eq.' + c.id + '&select=available_coins,withdrawable_coins');
        const [w] = await api('creator_wallets?creator_id=eq.' + c.id + '&select=available_coins,withdrawable_coins');    return page(res, `<h1>Namaste ${esc(c.name)}</h1>${stats([['Total kamai (coins)', w?.available_coins || 0], ['Withdraw ho sakte hain', w?.withdrawable_coins || 0], ['Account', 'Approved'], ['Photo', c.photo ? (c.photo_ok ? 'Approved' : 'Pending') : 'Nahi hai']])}
     ['Total kamai (coins)', w?.available_coins || 0], ['Withdraw ho sakte hain', w?.withdrawable_coins || 0]
 <div class="grid"><div class="card"><h2>Live jao</h2><p><small>Camera chalu karke calls lo.</small></p><a class="btn" href="/#live=${token(c.id)}">Live jao</a></div>

@@ -111,15 +111,17 @@ function client() {
     } catch {}
   }
 
-  const oldWallet = wallet;
-    if (!live) {
-    $('err').before($('guest'), $('walleterr'));
+  // login/signup pehle page par (creator ke live link ko chhod kar)
+  if (!live) {
+    const err = $('err');
+    err.before($('guest'), $('walleterr'));
     $('name').hidden = true;
     $('begin').hidden = true;
   }
-  wallet = async function () {
-    await oldWallet();
-    if (!live) {
+
+  async function screen() {
+    if (live) return;
+    try {
       const s = await (await fetch('/auth/me', { cache: 'no-store' })).json();
       if (s.loggedIn && !$('start').hidden) {
         currentUsername = s.username;
@@ -132,14 +134,17 @@ function client() {
         $('age').checked = false;
         show('start');
       }
-    }
-    await check();
-  };
+    } catch {}
+  }
+
+  const oldWallet = wallet;
+  wallet = async function () { await oldWallet(); await screen(); await check(); };
 
   document.getElementById('signup').onclick = async () => {
     const err = document.getElementById('walleterr');
     err.textContent = '';
     if (!pick.value) { err.textContent = 'Gender select karo'; return; }
+    if (!live && !document.getElementById('age').checked) { err.textContent = 'Pehle 18+ tick karo'; return; }
     signing = true;
     try {
       const r = await fetch('/auth/signup', { method: 'POST', body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }) });
@@ -152,6 +157,24 @@ function client() {
       await wallet();
     } catch { err.textContent = 'Network check karo'; }
     finally { signing = false; }
+  };
+
+  // live creator card aur call button par creator ka apna rate
+  const box = $('creators');
+  new MutationObserver(async () => {
+    try {
+      const list = await (await fetch('/creators/live', { cache: 'no-store' })).json();
+      box.querySelectorAll('.card').forEach(card => {
+        const c = list.find(x => x.name === card.querySelector('b').textContent);
+        if (c) card.querySelector('div:not(.pic)').textContent = c.rate + ' coin / minute';
+      });
+    } catch {}
+  }).observe(box, { childList: true });
+  document.querySelector('#tab-creators .section-head p').textContent = 'Har creator ka apna per minute rate hai.';
+  const oldHandle = handle;
+  handle = async m => {
+    await oldHandle(m);
+    if (m.type === 'match' && m.rate) $('more').textContent = '+1 minute (' + m.rate + ' coin)';
   };
 
   check();
@@ -231,7 +254,7 @@ async function route(req, res, url) {
     return res.end(Buffer.from(c.photo.split(',')[1], 'base64'));
   }
 
-  if (p === '/creator/me' || (p === '/creator/photo' && post)) {
+  if (p === '/creator/me' || ((p === '/creator/photo' || p === '/creator/rate') && post)) {
     const { user, pass } = login(req);
     if (!/^[a-z0-9_]{3,20}$/.test(user)) return ask(res, 'Milo Creator');
     const f = fails.get(user);
@@ -243,6 +266,12 @@ async function route(req, res, url) {
     }
     fails.delete(user);
     if (c.status !== 'approved') return page(res, c.status === 'pending' ? 'Approval ka wait karo' : 'Application reject hui');
+    if (p === '/creator/rate') {
+      const rate = Number((await form(req)).get('rate'));
+      if (!Number.isInteger(rate) || rate < 10 || rate > 100) return page(res, 'Rate 10 se 100 coin ke beech rakho. <a href="/creator/me">Wapas</a>', 400);
+      await db('?id=eq.' + c.id, 'PATCH', { rate_coins: rate });
+      return go(res, '/creator/me');
+    }
     if (p === '/creator/photo') {
       const photo = (await form(req, 200000)).get('photo') || '';
       if (!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+\/]+={0,2}$/.test(photo)) return page(res, 'Photo sahi nahi', 400);
@@ -252,6 +281,7 @@ async function route(req, res, url) {
     const [w] = await api('creator_wallets?creator_id=eq.' + c.id + '&select=available_coins,withdrawable_coins');
     return page(res, `<h1>Namaste ${esc(c.name)}</h1>${stats([['Total kamai (coins)', w?.available_coins || 0], ['Withdraw ho sakte hain', w?.withdrawable_coins || 0], ['Account', 'Approved'], ['Photo', c.photo ? (c.photo_ok ? 'Approved' : 'Pending') : 'Nahi hai']])}
 <div class="grid"><div class="card"><h2>Live jao</h2><p><small>Camera chalu karke calls lo.</small></p><a class="btn" href="/#live=${token(c.id)}">Live jao</a></div>
+<div class="card"><h2>Aapka rate</h2><form method="post" action="/creator/rate"><input name="rate" type="number" min="10" max="100" value="${c.rate_coins}" required> <button>Save</button></form><p><small>10 se 100 coin per minute. Naya rate dobara Live jaane par lagega.</small></p></div>
 <div class="card"><h2>Aapki photo</h2>${c.photo ? `<img src="${esc(c.photo)}" alt="Aapki photo">` : ''}<p><small>Sirf apni khud ki, kapdon wali photo lagayein.</small></p><input type="file" id="f" accept="image/*"><p id="s"></p></div></div>
 <script>
 const f = document.getElementById('f'), s = document.getElementById('s');

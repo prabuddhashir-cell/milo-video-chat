@@ -45,7 +45,10 @@ async function buy(req, res, session) {
 
 async function admin(req, res) {
   const auth = Buffer.from(String(req.headers.authorization || '').split(' ')[1] || '', 'base64').toString();
-  if (!ADMIN_KEY || auth.slice(auth.indexOf(':') + 1).trim() !== ADMIN_KEY.trim()) {
+   const { adminCheck } = require('./dash');
+  const a = ADMIN_KEY && adminCheck(req, auth.slice(auth.indexOf(':') + 1).trim(), ADMIN_KEY.trim());
+  if (a === 'locked') { res.writeHead(429); return res.end('15 minute baad try karo'); }
+  if (a !== 'ok') {
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Milo Admin"' });
     return res.end('Login zaroori hai');
   }

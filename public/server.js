@@ -8,9 +8,11 @@ const crypto = require('crypto');
 const creators = require('./creators');
 const policies = require('./policies');
 const buy = require('./buy');
+const payouts = require('./payouts');
 const makeCalls = require('./calls');
+const { shell, stats, adminCheck } = require('./dash');
 
-const FREE_MS = 120000;
+const FREE_MS = 60000;
 const users = new Map();
 const blocked = new Set();
 let waiting = [];
@@ -21,7 +23,6 @@ const SITE = 'https://milo-video-chat.onrender.com';
 const authSessions = new Map();
 const loginFails = new Map();
 
-const reports = [];
 const banned = new Set();
 
 // ---------------- USER PASSWORD ----------------
@@ -326,55 +327,46 @@ function ask(res, realm) {
   res.end('Login zaroori hai');
 }
 
-function admin(req, res, url) {
-  if (!ADMIN) {
-    res.writeHead(404);
-    return res.end('ADMIN_KEY set nahi hai');
-  }
-
-  if (login(req).pass !== ADMIN) {
-    return ask(res, 'Milo Admin');
-  }
+async function admin(req, res, url) {
+  if (!ADMIN) { res.writeHead(404); return res.end('ADMIN_KEY set nahi hai'); }
+  const a = adminCheck(req, login(req).pass, ADMIN);
+  if (a === 'locked') { res.writeHead(429); return res.end('15 minute baad try karo'); }
+  if (a !== 'ok') return ask(res, 'Milo Admin');
 
   if (req.method === 'POST') {
-    if (req.headers['sec-fetch-site'] !== 'same-origin') {
-      res.writeHead(403);
-      return res.end();
+    if (req.headers['sec-fetch-site'] !== 'same-origin') { res.writeHead(403); return res.end(); }
+    const uid = String(url.searchParams.get('uid') || '').slice(0, 80);
+    if (uid && url.pathname === '/admin/ban') {
+      if (!banned.has(uid)) await makeCalls.db('bans', { uid });
+      banned.add(uid);
+      for (const u of users.values()) if (u.uid === uid) end(u, 'ban');
     }
-
-    const r = reports.find(x =>
-      x.id === url.searchParams.get('id')
-    );
-
-    if (r) {
-      banned.add(r.uid);
-
-      for (const u of users.values()) {
-        if (u.uid === r.uid) end(u, 'ban');
-      }
+    if (uid && url.pathname === '/admin/unban') {
+      await makeCalls.db('rpc/unban', { p_uid: uid });
+      banned.delete(uid);
     }
-
     res.writeHead(303, { Location: '/admin' });
     return res.end();
   }
 
-  res.writeHead(200, {
-    'Content-Type': 'text/html; charset=utf-8'
-  });
-
+  const reports = await makeCalls.db('reports?select=*&order=created_at.desc&limit=200');
+  const button = (path, uid, label) => `<form method="post" action="/admin/${path}?uid=${encodeURIComponent(uid)}"><button>${label}</button></form>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(
-    '<meta name="viewport" content="width=device-width">' +
-    '<h1>Milo Admin</h1><p>Online: ' + users.size + '</p>' +
-    (
-      reports.map(r =>
-        `<p>${esc(r.time)}<br>${esc(r.by)} ne <b>${esc(r.name)}</b> ko report kiya
-        ${banned.has(r.uid)
-          ? '(banned)'
-          : `<form method="post" action="/admin/ban?id=${r.id}"><button>Ban karo</button></form>`}`
-      ).join('') || '<p>Koi report nahi'
-    )
+    '<meta name="viewport" content="width=device-width"><h1>Milo Admin</h1><p>Online: ' + users.size +
+    ' · Bans: ' + banned.size + '</p><p><a href="/admin/coins">Coins</a> · <a href="/admin/creators">Creators</a> · <a href="/admin/payouts">Payouts</a></p>' +
+    (reports.map(r => `<p>${esc(new Date(r.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))}<br>
+${esc(r.by_name)} ne <b>${esc(r.target_name)}</b> ko report kiya<br><small>${esc(r.target_uid)}</small></p>` +
+      (banned.has(r.target_uid) ? button('unban', r.target_uid, 'Unban') : button('ban', r.target_uid, 'Ban karo'))
+    ).join('') || '<p>Koi report nahi')
   );
 }
+
+// restart ke baad bans aur blocks wapas load
+makeCalls.db('bans?select=uid').then(rows => rows.forEach(r => banned.add(r.uid))).catch(e => console.error('Bans load:', e.message));
+makeCalls.db('reports?select=reporter_uid,target_uid&order=created_at.desc&limit=1000')
+  .then(rows => rows.forEach(r => blocked.add(key(r.reporter_uid, r.target_uid))))
+  .catch(e => console.error('Blocks load:', e.message));
 
 const send = (u, m) =>
   u && !u.res.destroyed &&
@@ -478,6 +470,7 @@ http.createServer((req, res) => {
   if (url.pathname === '/wallet') return walletRoute(req, res);
 
   if (buy(req, res, url, getSession(req))) return;
+  if (payouts(req, res, url)) return;
   if (creators(req, res, url)) return;
   if (policies(req, res, url)) return;
 
@@ -518,7 +511,7 @@ Sitemap: ${SITE}/sitemap.xml
   }
 
   if (url.pathname.startsWith('/admin')) {
-    return admin(req, res, url);
+    return admin(req, res, url).catch(e => { console.error(e.message); if (!res.headersSent) res.writeHead(500); res.end('Kuch gadbad hui'); });
   }
 
   if (url.pathname === '/online') {
@@ -637,17 +630,8 @@ Sitemap: ${SITE}/sitemap.xml
             t.uid
           );
 
-          reports.push({
-            id: crypto.randomUUID(),
-            time: new Date().toLocaleString('en-IN', {
-              timeZone: 'Asia/Kolkata'
-            }),
-            by: u.name,
-            name: t.name,
-            uid: t.uid
-          });
-
-          if (reports.length > 200) reports.shift();
+          makeCalls.db('reports', { reporter_uid: u.uid, target_uid: t.uid, by_name: u.name, target_name: t.name })
+            .catch(e => console.error('Report save:', e.message));
 
           blocked.add(key(u.uid, t.uid));
 

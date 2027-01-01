@@ -112,7 +112,29 @@ function client() {
   }
 
   const oldWallet = wallet;
-  wallet = async function () { await oldWallet(); await check(); };
+    if (!live) {
+    $('err').before($('guest'), $('walleterr'));
+    $('name').hidden = true;
+    $('begin').hidden = true;
+  }
+  wallet = async function () {
+    await oldWallet();
+    if (!live) {
+      const s = await (await fetch('/auth/me', { cache: 'no-store' })).json();
+      if (s.loggedIn && !$('start').hidden) {
+        currentUsername = s.username;
+        $('name').value = s.username;
+        $('age').checked = true;
+        goHome();
+      } else if (!s.loggedIn && !$('home').hidden) {
+        currentUsername = '';
+        $('name').value = '';
+        $('age').checked = false;
+        show('start');
+      }
+    }
+    await check();
+  };
 
   document.getElementById('signup').onclick = async () => {
     const err = document.getElementById('walleterr');

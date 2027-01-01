@@ -47,10 +47,124 @@ const form = (req, max = 5000) => new Promise((ok, no) => {
 
 const go = (res, to) => { res.writeHead(303, { Location: to }); res.end(); };
 
+// server.js wala hi signed session cookie yahan verify hota hai
+const SECRET = process.env.SESSION_SECRET || SUPABASE_KEY || ADMIN_KEY || '';
+function userId(req) {
+  const m = String(req.headers.cookie || '').match(/(?:^|;\s*)milo_session=([^;]+)/);
+  if (!m || !SECRET) return null;
+  const [payload, sig] = m[1].split('.');
+  if (!sig) return null;
+  const good = crypto.createHmac('sha256', SECRET).update(payload).digest('base64url');
+  if (!same(sig, good)) return null;
+  try {
+    const d = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    return d.exp > Date.now() && /^[0-9a-f-]{36}$/.test(d.id) ? d.id : null;
+  } catch { return null; }
+}
+
+async function userDb(query, method = 'GET', body) {
+  const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
+  if (SUPABASE_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SUPABASE_KEY;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/milo_users${query}`, { method, headers, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error('DB ' + r.status + ' ' + await r.text());
+  return method === 'GET' ? r.json() : null;
+}
+
+async function genderOf(id) {
+  const [u] = await userDb('?id=eq.' + id + '&select=gender');
+  return u ? u.gender : null;
+}
+
+// ye function browser mein chalta hai (/creator/gender.js)
+function client() {
+  const style = document.createElement('style');
+  style.textContent = 'a[href="/creator"]{display:none!important}html.female a[href="/creator"]{display:inline!important}#gbox{position:fixed;inset:0;z-index:50;background:#0d0919f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}';
+  document.head.append(style);
+  const pick = document.createElement('select');
+  pick.setAttribute('aria-label', 'Gender');
+  pick.style.cssText = 'padding:13px;border-radius:13px;background:#0e0a1b;color:white';
+  pick.innerHTML = '<option value="">Gender select karo</option><option value="male">Male</option><option value="female">Female</option>';
+  document.getElementById('pass').after(pick);
+
+  const save = g => fetch('/creator/gender', { method: 'POST', body: new URLSearchParams({ gender: g }) });
+  let signing = false;
+
+  async function check() {
+    if (signing) return;
+    try {
+      const r = await fetch('/creator/gender', { cache: 'no-store' });
+      const g = r.ok ? (await r.json()).gender : null;
+      document.documentElement.classList.toggle('female', g === 'female');
+      let box = document.getElementById('gbox');
+      if (!r.ok || g) { if (box) box.remove(); return; }
+      if (box) return;
+      box = document.createElement('div');
+      box.id = 'gbox';
+      box.innerHTML = '<h2>Apna gender select karo</h2><small>Ek baar select hone ke baad badlega nahi.</small><button data-g="male">Male</button><button data-g="female">Female</button>';
+      box.onclick = async e => {
+        if (!e.target.dataset.g) return;
+        await save(e.target.dataset.g);
+        box.remove();
+        check();
+      };
+      document.body.append(box);
+    } catch {}
+  }
+
+  const oldWallet = wallet;
+  wallet = async function () { await oldWallet(); await check(); };
+
+  document.getElementById('signup').onclick = async () => {
+    const err = document.getElementById('walleterr');
+    err.textContent = '';
+    if (!pick.value) { err.textContent = 'Gender select karo'; return; }
+    signing = true;
+    try {
+      const r = await fetch('/auth/signup', { method: 'POST', body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }) });
+      const d = await r.json();
+      if (!r.ok) { err.textContent = d.error; return; }
+      await save(pick.value);
+      document.getElementById('pass').value = '';
+      signing = false;
+      connect();
+      await wallet();
+    } catch { err.textContent = 'Network check karo'; }
+    finally { signing = false; }
+  };
+
+  check();
+}
+
 async function route(req, res, url) {
   const p = url.pathname, post = req.method === 'POST';
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(res, 'Creator system abhi set nahi hai', 503);
   if (post && req.headers['sec-fetch-site'] !== 'same-origin') return page(res, 'Mana hai', 403);
+
+  if (p === '/creator/gender.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end('(' + client + ')();');
+  }
+
+  if (p === '/creator/gender') {
+    const reply = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+    const id = userId(req);
+    if (!id) return reply(401, { error: 'Login karo' });
+    if (post) {
+      const gender = (await form(req)).get('gender');
+      if (!['male', 'female'].includes(gender)) return reply(400, { error: 'Gender select karo' });
+      // sirf tab set hoga jab pehle khaali ho
+      await userDb('?id=eq.' + id + '&gender=is.null', 'PATCH', { gender });
+    }
+    return reply(200, { gender: await genderOf(id) });
+  }
+
+  // creator form aur apply: sirf login female account
+  let applicant = null;
+  if (p === '/creator' || p === '/creator/apply') {
+    applicant = userId(req);
+    if (!applicant || await genderOf(applicant) !== 'female')
+      return page(res, 'Creator application sirf female accounts ke liye hai. Pehle <a href="/">login karo</a>.<p><a href="/creator/me">Pehle se approve ho? Login</a></p>', 403);
+  }
 
   if (p === '/admin/creators') {
     if (!ADMIN_KEY) return page(res, 'ADMIN_KEY set nahi hai', 404);
@@ -82,8 +196,8 @@ async function route(req, res, url) {
       return page(res, 'Form poora aur sahi bharo. <a href="/creator">Wapas</a>', 400);
     if ((await db('?select=id&status=eq.pending&limit=100')).length >= 100)
       return page(res, 'Abhi applications band hain', 429);
-    try { await db('', 'POST', { username, pass_hash: hash(pass), name, contact }); }
-    catch (e) { if (e.status === 409) return page(res, 'Ye username le liya gaya hai. <a href="/creator">Wapas</a>', 409); throw e; }
+    try { await db('', 'POST', { username, pass_hash: hash(pass), name, contact, user_id: applicant }); }
+    catch (e) { if (e.status === 409) return page(res, 'Ye username le liya gaya hai, ya aapki application pehle se hai. <a href="/creator">Wapas</a>', 409); throw e; }
     return page(res, 'Application mil gayi. Approve hone ke baad <a href="/creator/me">login karo</a>.');
   }
 

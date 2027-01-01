@@ -282,6 +282,7 @@ async function route(req, res, url) {
     return page(res, `<h1>Namaste ${esc(c.name)}</h1>${stats([['Total kamai (coins)', w?.available_coins || 0], ['Withdraw ho sakte hain', w?.withdrawable_coins || 0], ['Account', 'Approved'], ['Photo', c.photo ? (c.photo_ok ? 'Approved' : 'Pending') : 'Nahi hai']])}
 <div class="grid"><div class="card"><h2>Live jao</h2><p><small>Camera chalu karke calls lo.</small></p><a class="btn" href="/#live=${token(c.id)}">Live jao</a></div>
 <div class="card"><h2>Aapka rate</h2><form method="post" action="/creator/rate"><input name="rate" type="number" min="10" max="100" value="${c.rate_coins}" required> <button>Save</button></form><p><small>10 se 100 coin per minute. Naya rate dobara Live jaane par lagega.</small></p></div>
+<div class="card"><h2>Paise nikalo</h2><a class="btn" href="/creator/withdraw">Withdrawal aur history</a></div>
 <div class="card"><h2>Aapki photo</h2>${c.photo ? `<img src="${esc(c.photo)}" alt="Aapki photo">` : ''}<p><small>Sirf apni khud ki, kapdon wali photo lagayein.</small></p><input type="file" id="f" accept="image/*"><p id="s"></p></div></div>
 <script>
 const f = document.getElementById('f'), s = document.getElementById('s');

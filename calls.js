@@ -24,6 +24,7 @@ const GIFTS = new Map([['🌹', 10], ['🍫', 20], ['👑', 50]]);
 module.exports = ({ send, end, leaveQueue }) => {
   const live = new Map(); // creator id -> user
 
+  const pay = (uid, id, rate) => db('rpc/gift', { p_uid: uid, p_creator: id, p_coins: rate });
   const info = (u, text) => send(u, { type: 'info', text });
 
   function cancel(u) {
@@ -46,11 +47,11 @@ module.exports = ({ send, end, leaveQueue }) => {
   async function handle(u, m) {
     if (m.type === 'creator') {
       const id = verify(m.token);
-      const [c] = id ? await db(`creators?id=eq.${id}&status=eq.approved&select=name`) : [];
+      const [c] = id ? await db(`creators?id=eq.${id}&status=eq.approved&select=name,rate_coins`) : [];
       if (!c) return info(u, 'Link purana hai. Dashboard se dobara Live jao');
       const old = live.get(id);
       if (old && old !== u) { end(old, 'stop'); leave(old); old.creator = null; }
-      u.creator = id; u.name = c.name; live.set(id, u);
+      u.creator = id; u.name = c.name; u.rate = c.rate_coins; live.set(id, u);
       return send(u, { type: 'live' });
     }
 
@@ -60,9 +61,9 @@ module.exports = ({ send, end, leaveQueue }) => {
       if (u.creator) return;
       const coins = await db('rpc/wallet', { p_uid: u.uid });
       send(u, { type: 'coins', coins });
-      if (coins < 10) return send(u, { type: 'nocoins' });
       const c = live.get(m.creator);
       if (!c || c.peer || c.req || c.busy) return info(u, 'Creator abhi busy ya offline hai');
+      if (coins < c.rate) return send(u, { type: 'nocoins' });
       c.req = u; u.asking = c;
       c.wait = setTimeout(() => cancel(u), 30000);
       send(c, { type: 'request', name: u.name });
@@ -74,15 +75,15 @@ module.exports = ({ send, end, leaveQueue }) => {
     if (m.type === 'accept' && v && !u.busy) {
       u.busy = true; clearTimeout(u.wait); u.req = v.asking = null;
       try {
-        const coins = await db('rpc/charge', { p_uid: v.uid, p_creator: u.creator });
+        const coins = await pay(v.uid, u.creator, u.rate);
         if (coins < 0) return info(v, 'Call shuru nahi ho payi');
         send(v, { type: 'coins', coins });
         u.peer = v; v.peer = u; u.last = v; v.last = u;
         u.match = v.match = crypto.randomUUID();
-        v.payer = true; u.payer = false;
+        v.rate = u.rate; v.payer = true; u.payer = false;
         timer(u, v, 60000);
-        send(v, { type: 'match', match: v.match, caller: true, ms: 60000, paid: true });
-        send(u, { type: 'match', match: u.match, caller: false, ms: 60000, paid: true });
+        send(v, { type: 'match', match: v.match, caller: true, ms: 60000, paid: true, rate: v.rate });
+        send(u, { type: 'match', match: u.match, caller: false, ms: 60000, paid: true, rate: v.rate });
       } finally { u.busy = false; }
     }
 
@@ -90,7 +91,7 @@ module.exports = ({ send, end, leaveQueue }) => {
       const c = u.peer;
       u.busy = true;
       try {
-        const coins = await db('rpc/charge', { p_uid: u.uid, p_creator: c.creator });
+        const coins = await pay(u.uid, c.creator, u.rate);
         if (coins < 0) return send(u, { type: 'nocoins' });
         send(u, { type: 'coins', coins });
         if (u.peer !== c) return;
@@ -129,7 +130,7 @@ module.exports = ({ send, end, leaveQueue }) => {
     return true;
   }
 
-  const list = () => [...live].filter(([, u]) => !u.peer && !u.req).map(([id, u]) => ({ id, name: u.name }));
+  const list = () => [...live].filter(([, u]) => !u.peer && !u.req).map(([id, u]) => ({ id, name: u.name, rate: u.rate }));
 
   return { msg, leave, list };
 };

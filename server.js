@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const creators = require('./creators');
 const policies = require('./policies');
 const buy = require('./buy');
+const payouts = require('./payouts');
 const makeCalls = require('./calls');
 const { shell, stats, adminCheck } = require('./dash');
 
@@ -479,6 +480,7 @@ http.createServer((req, res) => {
   if (url.pathname === '/wallet') return walletRoute(req, res);
 
   if (buy(req, res, url, getSession(req))) return;
+  if (payouts(req, res, url)) return;
   if (creators(req, res, url)) return;
   if (policies(req, res, url)) return;
 

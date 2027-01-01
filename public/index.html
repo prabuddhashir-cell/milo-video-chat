@@ -138,12 +138,35 @@ main{width:min(1180px,100%);min-height:100dvh;margin:auto;padding:24px 28px 110p
       <div class="wallet-balance"><small>YOUR COIN BALANCE</small><strong id="store-balance">🪙 —</strong></div>
       <div id="guest">
         <p>Coin purchase aur wallet manage karne ke liye login karo.</p>
-        <input id="user" maxlength="20" placeholder="Username" autocomplete="username" aria-label="Username">
-        <input id="pass" type="password" maxlength="128" placeholder="Password (8+ akshar)" autocomplete="current-password" aria-label="Password">
+        <input id="email" type="text" maxlength="254" placeholder="Email address (login ke liye; purane accounts ke liye username bhi chalega)" autocomplete="username" aria-label="Email address or existing username">
+        <input id="user" maxlength="20" placeholder="New username (signup only, 3-20 characters)" autocomplete="nickname" aria-label="New username">
+        <input id="pass" type="password" maxlength="128" placeholder="Password (8+ characters)" autocomplete="current-password" aria-label="Password">
+        <input id="pass2" type="password" maxlength="128" placeholder="Confirm password (signup only)" autocomplete="new-password" aria-label="Confirm password">
         <div class="row"><button id="login">Login</button><button class="go" id="signup">Create account</button></div>
+        <button type="button" id="forgot" class="off">Forgot password?</button>
+        <div id="authmsg" role="status"></div>
+        <div class="panel" id="verifybox" hidden>
+          <b>Email verification</b><p>Apne email par aaya 6-digit OTP daalein. OTP 15 minute valid hai.</p>
+          <input id="verify-code" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" aria-label="Email verification OTP">
+          <button type="button" class="go" id="verifybtn">Verify email</button>
+          <button type="button" id="resendbtn">Resend OTP</button>
+          <div id="verify-msg" role="status"></div>
+        </div>
+        <div id="resetbox" hidden>
+          <p>New password set karein (minimum 8 characters).</p>
+          <input id="newpass" type="password" maxlength="128" placeholder="New password" autocomplete="new-password">
+          <button type="button" class="go" id="resetbtn">Reset password</button>
+        </div>
       </div>
       <div id="member" hidden>
         <p id="who"></p>
+        <div class="panel" id="recovery-email-panel">
+          <b>Account recovery email</b>
+          <p>Purane account mein recovery email add karne ke liye verify karein.</p>
+          <input id="recovery-email" type="email" maxlength="254" placeholder="Your email address" autocomplete="email">
+          <button type="button" id="recovery-send">Verify recovery email</button>
+          <div id="recovery-msg" role="status"></div>
+        </div>
         <div id="shop"><b>Choose a coin pack</b><div class="row" id="packs"></div>
           <div id="pay" hidden>
             <div id="payinfo"></div>
@@ -284,7 +307,7 @@ async function shop() {
 }
 $('sendutr').onclick = async () => {
   try {
-    const r = await fetch('/buy', { method: 'POST', body: JSON.stringify({ rupees, utr: $('utr').value }) });
+    const r = await fetch('/buy', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ rupees, utr: $('utr').value }) });
     const d = await r.json();
     if (!r.ok) return $('buymsg').textContent = d.error;
     $('utr').value = ''; $('pay').hidden = true;
@@ -292,17 +315,107 @@ $('sendutr').onclick = async () => {
   } catch { $('buymsg').textContent = 'Network check karo'; }
 };
 async function auth(path) {
-  $('walleterr').textContent = '';
+  $('walleterr').textContent = ''; $('authmsg').textContent = '';
   try {
-    const r = await fetch('/auth/' + path, { method: 'POST', body: JSON.stringify({ username: $('user').value, password: $('pass').value }) });
+    const payload = { password: $('pass').value };
+    if (path === 'signup') {
+      payload.username = $('user').value.trim();
+      payload.email = $('email').value.trim();
+      payload.confirmPassword = $('pass2').value;
+    } else {
+      payload.identifier = $('email').value.trim() || $('user').value.trim();
+    }
+    const r = await fetch('/auth/' + path, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
     const d = await r.json();
-    if (!r.ok) return $('walleterr').textContent = d.error;
-    $('pass').value = ''; connect(); wallet();
-  } catch { $('walleterr').textContent = 'Network check karo'; }
+    if (!r.ok) return $('authmsg').textContent = d.error || 'Request failed';
+    if (path === 'signup') {
+      $('authmsg').textContent = d.message || 'OTP email par bheja gaya hai.';
+      $('verifybox').hidden = false; $('verify-msg').textContent = '';
+      $('pass').value=''; $('pass2').value='';
+      return;
+    }
+    $('pass').value = '';
+    if (path === 'login') {
+      const sr = await fetch('/auth/me', { cache: 'no-store', credentials: 'same-origin' });
+      const session = sr.ok ? await sr.json() : { loggedIn: false };
+      if (!session.loggedIn || !session.username) {
+        $('authmsg').textContent = 'Login session confirm nahi hua. Dobara login karein.';
+        return;
+      }
+      currentUsername = String(session.username).trim();
+      $('name').value = currentUsername;
+      $('age').checked = true;
+      $('verifybox').hidden = true;
+      connect();
+      show('home');
+      activateTab('overview');
+      $('hello').textContent = 'Namaste ' + currentUsername;
+      await wallet();
+      creatorList();
+      $('authmsg').textContent = 'Login successful.';
+      return;
+    }
+    connect(); await wallet();
+  } catch { $('authmsg').textContent = 'Network check karo'; }
 }
 $('login').onclick = () => auth('login');
 $('signup').onclick = () => auth('signup');
-$('logout').onclick = () => auth('logout').then(() => { connect(); wallet(); });
+$('verifybtn').onclick = async () => {
+  try {
+    const r=await fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),code:$('verify-code').value.trim()})});
+    const d=await r.json(); $('verify-msg').textContent=d.message||d.error;
+    if(r.ok){$('verifybox').hidden=true;$('verify-code').value='';$('authmsg').textContent='Email verified. Ab login karein.';}
+  } catch { $('verify-msg').textContent='Network check karo'; }
+};
+$('resendbtn').onclick = async () => {
+  try {
+    const r=await fetch('/auth/resend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim()})});
+    const d=await r.json(); $('verify-msg').textContent=d.message||d.error;
+  } catch { $('verify-msg').textContent='Network check karo'; }
+};
+$('forgot').onclick = async () => {
+  const email=$('email').value.trim();
+  if(!email) { $('authmsg').textContent='Pehle email address daalo.'; return; }
+  try { const r=await fetch('/auth/forgot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})}); const d=await r.json(); $('authmsg').textContent=d.message||d.error; }
+  catch { $('authmsg').textContent='Network check karo'; }
+};
+$('resetbtn').onclick = async () => {
+  const token=new URLSearchParams(location.search).get('reset');
+  try { const r=await fetch('/auth/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,password:$('newpass').value})}); const d=await r.json(); $('authmsg').textContent=d.message||d.error; if(r.ok){$('resetbox').hidden=true;history.replaceState({},'',location.pathname);} }
+  catch { $('authmsg').textContent='Network check karo'; }
+};
+$('recovery-send').onclick = async () => {
+  try { const r=await fetch('/auth/email/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('recovery-email').value})}); const d=await r.json(); $('recovery-msg').textContent=d.message||d.error; }
+  catch { $('recovery-msg').textContent='Network check karo'; }
+};
+$('logout').onclick = async () => {
+  try { await fetch('/auth/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch {}
+  currentUsername = '';
+  $('name').value = '';
+  $('pass').value = '';
+  $('email').value = '';
+  connect();
+  $('member').hidden = true;
+  $('guest').hidden = false;
+  show('start');
+};
+async function processAuthLink(){
+  const q=new URLSearchParams(location.search), verify=q.get('verify'), recovery=q.get('recovery'), reset=q.get('reset');
+  if(reset){show('home');activateTab('store');$('resetbox').hidden=false;$('authmsg').textContent='Password reset link valid ho to naya password set karein.';}
+  if(verify){
+    show('home');activateTab('store');
+    try { const r=await fetch('/auth/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:verify})}); const d=await r.json(); $('authmsg').textContent=d.message||d.error; }
+    catch { $('authmsg').textContent='Email verification check nahi ho paya.'; }
+    history.replaceState({},'',location.pathname);
+  }
+  if(recovery){
+    show('home');activateTab('store');
+    try { const r=await fetch('/auth/email/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:recovery})}); const d=await r.json(); $('recovery-msg').textContent=d.message||d.error; }
+    catch { $('recovery-msg').textContent='Recovery email verify nahi ho paya.'; }
+    history.replaceState({},'',location.pathname);
+  }
+}
+processAuthLink();
 async function online() {
   try { const n = Number(await (await fetch('/online')).text()); if (n > 0) { $('online').textContent = '🟢 ' + n + ' online'; $('online').hidden = false; } } catch {}
 }
@@ -317,7 +430,17 @@ async function startCall() {
   if (live) { $('next').hidden = true; post({ type: 'creator', token: live }); }
   else post(want ? { type: 'call', creator: want, name: chatName() } : { type: 'find', name: chatName() });
 }
-$('begin').onclick = () => { want = null; if (!valid()) return; live ? startCall() : goHome(); };
+$('begin').onclick = () => {
+  want = null;
+  if (!currentUsername) {
+    show('home');
+    activateTab('store');
+    $('authmsg').textContent = 'Aage badhne ke liye pehle Login ya Create account karein.';
+    return;
+  }
+  if (!valid()) return;
+  live ? startCall() : goHome();
+};
 $('random').onclick = () => { want = null; startCall(); };
 if ($('back')) $('back').onclick = () => { if (currentUsername) goHome(); else show('start'); };
 $('yes').onclick = () => { $('req').hidden = true; post({ type: 'accept' }); };
@@ -347,11 +470,20 @@ async function creatorList() {
 function show(screen) { ['start', 'home', 'call'].forEach(x => $(x).hidden = x !== screen); $('err').textContent = $('homeerr').textContent = ''; }
 function fail(t) { $('err').textContent = $('homeerr').textContent = t; }
 function valid() {
+  if (!currentUsername) {
+    show('home');
+    activateTab('store');
+    $('authmsg').textContent = 'Milo Neon use karne ke liye pehle Login ya Create account karein.';
+    return false;
+  }
   if (!chatName()) return fail('Pehle apna naam likho');
-  if (!$('age').checked && !currentUsername) return fail('Pehle 18+ tick karo');
+  if (!$('age').checked) return fail('Pehle 18+ tick karo');
   return true;
 }
-function goHome() { show('home'); $('hello').textContent = 'Namaste ' + chatName(); creatorList(); wallet(); }
+function goHome() {
+  if (!currentUsername) { show('home'); activateTab('store'); return; }
+  show('home'); $('hello').textContent = 'Namaste ' + chatName(); creatorList(); wallet();
+}
   async function restoreHome() {
   try {
     // Restore the logged-in session first. Wallet/database errors must not
@@ -427,6 +559,7 @@ window.addEventListener('pagehide', () => {
 
 // Dashboard navigation layer — keeps the existing API and call logic intact.
 function activateTab(tab) {
+  if (!currentUsername && tab !== 'store') tab = 'store';
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
   document.querySelectorAll('#tabbar [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   if (tab === 'creators') {

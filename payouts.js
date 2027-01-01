@@ -63,8 +63,8 @@ ${['requested', 'approved'].includes(x.status) ? `<form method="post"><input typ
     db(`creator_wallets?creator_id=eq.${c.id}&select=withdrawable_coins`),
     db(`payout_requests?creator_id=eq.${c.id}&order=created_at.desc&limit=30`)
   ]);
-  page(`<h1>Withdrawal</h1><p>Withdraw ho sakte hain: <b>${w?.withdrawable_coins || 0}</b> coin</p>${RATE ? `<form method="post"><input name="coins" id="c" type="number" min="${MIN}" placeholder="Coins (min ${MIN})" required oninput="a.textContent = (this.value * ${RATE}).toFixed(2)"> <input name="upi" placeholder="Aapki UPI ID" maxlength="90" required> <p>Milenge: Rs <b id="a">0</b></p><button>Request bhejo</button></form><p><small>1 coin = Rs ${RATE}</small></p>` : '<p>Withdrawal abhi band hai.</p>'}
-<h2>History</h2>${list.map(x => `<p>${esc(x.coins_requested)} coin · Rs ${esc(x.amount_rupees)} · ${esc(LABEL[x.status] || x.status)} · ${esc(x.upi_id)} ${esc(x.payment_reference)}</p>`).join('') || '<p>Koi request nahi'}<p><a href="/creator/me">Wapas</a></p>`);
+  page(`<p><a class="btn" href="/creator/me">← Dashboard par wapas</a></p><h1>Withdrawal</h1><p>Withdraw ho sakte hain: <b>${w?.withdrawable_coins || 0}</b> coin</p>${RATE ? `<form method="post"><input name="coins" id="c" type="number" min="${MIN}" placeholder="Coins (min ${MIN})" required oninput="a.textContent = (this.value * ${RATE}).toFixed(2)"> <input name="upi" placeholder="Aapki UPI ID" maxlength="90" required> <p>Milenge: Rs <b id="a">0</b></p><button>Request bhejo</button></form><p><small>1 coin = Rs ${RATE}</small></p>` : '<p>Withdrawal abhi band hai.</p>'}
+<h2>History</h2>${list.map(x => `<p>${esc(x.coins_requested)} coin · Rs ${esc(x.amount_rupees)} · ${esc(LABEL[x.status] || x.status)} · ${esc(x.upi_id)} ${esc(x.payment_reference)}</p>`).join('') || '<p>Koi request nahi'}`);
 }
 
 module.exports = (req, res, url) => {

@@ -178,16 +178,21 @@ function client() {
   };
 
   // creator dashboard se website par aaye to wahi 3 button upar dikhein
-  let fromCreator = false;
+  let from = '';
   try {
-    if (new URL(document.referrer).pathname.startsWith('/creator/')) sessionStorage.creatorNav = '1';
-    fromCreator = sessionStorage.creatorNav === '1';
+    const path = document.referrer ? new URL(document.referrer).pathname : '';
+    if (path.startsWith('/creator/')) sessionStorage.navRole = 'creator';
+    if (path === '/admin' || path.startsWith('/admin/')) sessionStorage.navRole = 'admin';
+    from = sessionStorage.navRole || '';
   } catch {}
-  if (fromCreator && !live) {
-    style.textContent += '#cnav{display:flex;gap:6px;padding:10px 12px;background:#120d23;border-bottom:1px solid #ffffff17}#cnav a{padding:9px 12px;border-radius:12px;color:#fff;background:#21183b;text-decoration:none}body:has(#call:not([hidden])) #cnav{display:none}';
+  if (from && !live) {
+    style.textContent += '#cnav{display:flex;overflow-x:auto;white-space:nowrap;gap:6px;padding:10px 12px;background:#120d23;border-bottom:1px solid #ffffff17}#cnav a{padding:9px 12px;border-radius:12px;color:#fff;background:#21183b;text-decoration:none}body:has(#call:not([hidden])) #cnav{display:none}';
     const nav = document.createElement('nav');
     nav.id = 'cnav';
-    nav.innerHTML = '<a href="/">Milo Neon</a><a href="/creator/me">Dashboard</a>';
+    const links = from === 'admin'
+      ? [['/', 'Milo Neon'], ['/admin', 'Dashboard'], ['/admin/creators', 'Creators'], ['/admin/coins', 'Coins'], ['/admin/payouts', 'Payouts']]
+      : [['/', 'Milo Neon'], ['/creator/me', 'Dashboard']];
+    nav.innerHTML = links.map(([h, n]) => '<a href="' + h + '">' + n + '</a>').join('');
     document.body.prepend(nav);
   }
 

@@ -11,7 +11,7 @@ const buy = require('./buy');
 const makeCalls = require('./calls');
 const { shell, stats, adminCheck } = require('./dash');
 
-const FREE_MS = 120000;
+const FREE_MS = 60000;
 const users = new Map();
 const blocked = new Set();
 let waiting = [];

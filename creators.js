@@ -187,9 +187,15 @@ function client() {
     style.textContent += '#cnav{display:flex;gap:6px;padding:10px 12px;background:#120d23;border-bottom:1px solid #ffffff17}#cnav a{padding:9px 12px;border-radius:12px;color:#fff;background:#21183b;text-decoration:none}body:has(#call:not([hidden])) #cnav{display:none}';
     const nav = document.createElement('nav');
     nav.id = 'cnav';
-    nav.innerHTML = '<a href="/">Milo Neon</a><a href="/creator/me">Dashboard</a><a href="/">Website</a>';
+    nav.innerHTML = '<a href="/">Milo Neon</a><a href="/creator/me">Dashboard</a>';
     document.body.prepend(nav);
   }
+
+  // har login user ke liye upar Logout button
+  const out = document.createElement('button');
+  out.textContent = 'Logout';
+  out.onclick = () => $('logout').click();
+  document.querySelector('#home .top-actions').append(out);
 
   check();
 }
@@ -198,6 +204,12 @@ async function route(req, res, url) {
   const p = url.pathname, post = req.method === 'POST';
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(res, 'Creator system abhi set nahi hai', 503);
   if (post && req.headers['sec-fetch-site'] !== 'same-origin') return page(res, 'Mana hai', 403);
+
+  if (p === '/creator/logout') {
+    // 401 se browser saved creator password bhool jata hai
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Milo Creator", charset="UTF-8"', 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': 'milo_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0' });
+    return res.end('<meta charset="utf-8"><p>Logout ho gaya. Login box aaye to Cancel dabao.</p><a href="/">Home par jao</a>');
+  }
 
   if (p === '/creator/gender.js') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });

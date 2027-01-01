@@ -20,8 +20,8 @@ button.alt{background:#2b2144}img{max-width:150px;width:100%;border-radius:14px;
 
 // role: 'admin', 'creator' ya khali (login/apply form)
 function shell(body, role, path) {
-  const links = role === 'admin' ? [['/admin', 'Dashboard'], ['/admin/creators', 'Creators'], ['/admin/coins', 'Coins'], ['/admin/payouts', 'Payouts'], ['/', 'Website']]
-    : role === 'creator' ? [['/creator/me', 'Dashboard'], ['/', 'Website']] : [];
+  const links = role === 'admin' ? [['/admin', 'Dashboard'], ['/admin/creators', 'Creators'], ['/admin/coins', 'Coins'], ['/admin/payouts', 'Payouts']]
+    : role === 'creator' ? [['/creator/me', 'Dashboard'], ['/creator/logout', 'Logout']] : [];
   const nav = links.length ? `<nav class="side"><a href="/"><b>Milo Neon</b></a>${links.map(([h, n]) => `<a href="${h}"${h === path ? ' class="on"' : ''}>${n}</a>`).join('')}</nav>` : '';
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Milo Neon</title><style>${CSS}</style><body class="${role ? '' : 'narrow'}">${nav}<main>${body}</main>`;
 }

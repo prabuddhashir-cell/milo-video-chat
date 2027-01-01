@@ -140,24 +140,7 @@ function client() {
   const oldWallet = wallet;
   wallet = async function () { await oldWallet(); await screen(); await check(); };
 
-  document.getElementById('signup').onclick = async () => {
-    const err = document.getElementById('walleterr');
-    err.textContent = '';
-    if (!pick.value) { err.textContent = 'Gender select karo'; return; }
-    if (!live && !document.getElementById('age').checked) { err.textContent = 'Pehle 18+ tick karo'; return; }
-    signing = true;
-    try {
-      const r = await fetch('/auth/signup', { method: 'POST', body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }) });
-      const d = await r.json();
-      if (!r.ok) { err.textContent = d.error; return; }
-      await save(pick.value);
-      document.getElementById('pass').value = '';
-      signing = false;
-      connect();
-      await wallet();
-    } catch { err.textContent = 'Network check karo'; }
-    finally { signing = false; }
-  };
+  
 
   check();
 }
@@ -184,7 +167,6 @@ async function route(req, res, url) {
     }
     return reply(200, { gender: await genderOf(id) });
   }
-
   // creator form aur apply: sirf login female account
   let applicant = null;
   if (p === '/creator' || p === '/creator/apply') {

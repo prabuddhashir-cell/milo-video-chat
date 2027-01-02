@@ -372,6 +372,9 @@ function mode(login) {
 }
 $('to-signup').onclick = () => mode(false);
 $('to-login').onclick = () => mode(true);
+// naya 18+ box aur purana hidden box saath rahein
+$('agree').addEventListener('change', () => $('age').checked = $('agree').checked);
+if ($('agree').checked) $('age').checked = true;
 $('login').onclick = () => auth('login');
 $('signup').onclick = () => auth('signup');
 $('verifybtn').onclick = async () => {

@@ -1,5 +1,5 @@
 // Milo Neon: Terms, Privacy, Refund, Contact pages
-const MAIL = '<a href="mailto:sumedhbaisane444@gmail.com">sumedhbaisane444@gmail.com</a>';
+const MAIL = '<a href="mailto:Miloneon.partners@gmail.com">Miloneon.partners@gmail.com</a>';
 
 const pages = {
 '/terms': ['Terms of Use', `
@@ -24,7 +24,7 @@ const pages = {
 <h2>How to ask</h2><p>Email ${MAIL} with your payment reference, amount and date. Never send card numbers, PINs or OTPs. Approved refunds go to the original payment method and are started within 7 working days.</p>`],
 
 '/contact': ['Contact Us', `
-<p>Grievance Officer: PRABUDDHA<br>Email: ${MAIL}</p>
+<p>Grievance Officer: Prabuddha Shirsath<br>Email: ${MAIL}</p>
 <p>We reply within 24 hours and aim to resolve complaints within 7 days. Complaints about private photos or videos are acted on within 2 hours.</p>`]
 };
 
@@ -35,7 +35,7 @@ module.exports = (req, res, url) => {
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${page[0]} - Milo Neon</title><style>body{max-width:640px;margin:auto;padding:16px;background:#140f2e;color:#fff;font:16px/1.6 system-ui}a{color:#ffc43d}h2{font-size:1.1rem}</style></head>
 <body><a href="/">Milo Neon</a><h1>${page[0]}</h1>${page[1]}
-<p>Last updated: 30 December 2026</p>
+<p>Last updated: 2 January 2027</p>
 <p>${Object.entries(pages).map(([u, p]) => `<a href="${u}">${p[0]}</a>`).join(' | ')}</p></body></html>`);
   return true;
 };

@@ -91,7 +91,7 @@ main{width:min(1180px,100%);min-height:100dvh;margin:auto;padding:24px 28px 110p
       <summary>Rules, Privacy aur Complaint</summary>
       <p><b>Rules:</b> Sirf 18+. Nudity, sexual harkat, gaali, dhamki, fraud aur bina permission recording mana hai. Niyam todne par account ya access band ho sakta hai, aur kanoon ke hisab se karwai ho sakti hai.</p>
       <p><b>Dhyan rakho:</b> Saamne wala screenshot ya recording le sakta hai. Apni private jankari ya OTP kabhi share mat karo.</p>
-      <p><b>Privacy:</b> Milo Neon video record nahi karta aur chat save nahi karta. Chat hamare server se hoke jaati hai. Video aam taur par seedha do devices ke beech chalti hai, isliye saamne wale ko aapka IP address pata chal sakta hai. Browser mein ek random ID rehti hai. Creator call aur wallet ka hisaab database mein rehta hai. Report karne par dono ki ID aur time log hota hai. Hosting Render aur connection ke liye Google STUN use hota hai.</p>
+      <p><b>Privacy:</b> Milo Neon video record nahi karta aur call wali chat save nahi karta; wo hamare server se hoke jaati hai. Creator ko bheje messages aur unke reply save hote hain. Video aam taur par seedha do devices ke beech chalti hai, isliye saamne wale ko aapka IP address pata chal sakta hai. Browser mein ek random ID rehti hai. Creator call aur wallet ka hisaab database mein rehta hai. Report karne par dono ki ID aur time log hota hai. Hosting Render aur connection ke liye Google STUN use hota hai.</p>
       <p><b>Complaint ya data delete:</b> Grievance Officer: Prabuddha Shirsath, Miloneon.partners@gmail.com.</p>
     </details>
   </div>
@@ -334,7 +334,11 @@ async function auth(path) {
     }
     const r = await fetch('/auth/' + path, { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
     const d = await r.json();
-    if (!r.ok) return $('authmsg').textContent = d.error || 'Request failed';
+    if (!r.ok) {
+      // account bana hai par OTP verify nahi hua: OTP box kholo
+      if (path === 'login' && r.status === 403) { $('verifybox').hidden = false; $('verify-msg').textContent = 'Resend OTP dabao, phir email wala code daalo.'; }
+      return $('authmsg').textContent = d.error || 'Request failed';
+    }
     if (path === 'signup') {
       $('authmsg').textContent = d.message || 'OTP email par bheja gaya hai.';
       $('verifybox').hidden = false; $('verify-msg').textContent = '';

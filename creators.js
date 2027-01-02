@@ -87,13 +87,17 @@ function client() {
   document.getElementById('pass').after(pick);
 
   const save = g => fetch('/creator/gender', { method: 'POST', body: new URLSearchParams({ gender: g }) });
-  let signing = false;
 
   async function check() {
-    if (signing) return;
     try {
       const r = await fetch('/creator/gender', { cache: 'no-store' });
-      const g = r.ok ? (await r.json()).gender : null;
+      let g = r.ok ? (await r.json()).gender : null;
+      // signup ke waqt chuna hua gender pehle login par save
+      if (r.ok && !g) {
+        let p = null;
+        try { p = JSON.parse(localStorage.miloGender || 'null'); } catch {}
+        if (p && p.user === String(currentUsername).toLowerCase()) g = (await (await save(p.g)).json()).gender;
+      }
       document.documentElement.classList.toggle('female', g === 'female');
       let box = document.getElementById('gbox');
       if (!r.ok || g) { if (box) box.remove(); return; }
@@ -140,23 +144,15 @@ function client() {
   const oldWallet = wallet;
   wallet = async function () { await oldWallet(); await screen(); await check(); };
 
-  document.getElementById('signup').onclick = async () => {
-    const err = document.getElementById('walleterr');
-    err.textContent = '';
-    if (!pick.value) { err.textContent = 'Gender select karo'; return; }
-    if (!live && !document.getElementById('age').checked) { err.textContent = 'Pehle 18+ tick karo'; return; }
-    signing = true;
-    try {
-      const r = await fetch('/auth/signup', { method: 'POST', body: JSON.stringify({ username: document.getElementById('user').value, password: document.getElementById('pass').value }) });
-      const d = await r.json();
-      if (!r.ok) { err.textContent = d.error; return; }
-      await save(pick.value);
-      document.getElementById('pass').value = '';
-      signing = false;
-      connect();
-      await wallet();
-    } catch { err.textContent = 'Network check karo'; }
-    finally { signing = false; }
+  // signup index.html wala hi chalega (email + OTP); yahan sirf gender/18+ check
+  const signupBtn = document.getElementById('signup');
+  const doSignup = signupBtn.onclick;
+  signupBtn.onclick = () => {
+    const msg = document.getElementById('authmsg');
+    if (!pick.value) { msg.textContent = 'Gender select karo'; return; }
+    if (!live && !document.getElementById('age').checked) { msg.textContent = 'Pehle 18+ tick karo'; return; }
+    try { localStorage.miloGender = JSON.stringify({ user: document.getElementById('user').value.trim().toLowerCase(), g: pick.value }); } catch {}
+    return doSignup();
   };
 
   // live creator card aur call button par creator ka apna rate

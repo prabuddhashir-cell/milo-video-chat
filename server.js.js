@@ -145,6 +145,30 @@ async function userDb(base, key, query, options={}) {
   return fetch(base + '/rest/v1/' + query, { ...options, headers });
 }
 
+// ---------------- IT RULES ----------------
+
+// report reason: [label, action deadline in hours]
+const REASONS = { sexual: ['Nudity / sexual', 2], minor: ['Under 18', 2], fake: ['Fake / morphed', 2], abuse: ['Gaali / dhamki', 36], other: ['Other', 168] };
+
+function sdb(query, options) {
+  return userDb((process.env.SUPABASE_URL || '').replace(/\/$/, ''), process.env.SUPABASE_KEY, query, options);
+}
+
+async function deleteRequest(req, res) {
+  const json = (status, data) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+  const session = getSession(req);
+  if (req.method !== 'POST' || req.headers['sec-fetch-site'] !== 'same-origin') return json(403, { error: 'Not allowed' });
+  if (!session) return json(401, { error: 'Login karo' });
+  try {
+    const r = await sdb('delete_requests?on_conflict=user_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ user_id: String(session.id), username: session.username }) });
+    if (!r.ok) throw new Error(await r.text());
+    json(200, { message: 'Request mil gayi. Kanoon ke hisab se kuch records 180 din tak rakhe jayenge.' });
+  } catch (e) {
+    console.error('Delete request:', e.message);
+    json(500, { error: 'Request save nahi hui' });
+  }
+}
+
 // ---------------- AUTH API ----------------
 
 async function authRoute(req, res, url) {
@@ -432,18 +456,34 @@ async function admin(req, res, url) {
       await makeCalls.db('rpc/unban', { p_uid: uid });
       banned.delete(uid);
     }
+    const done = async (table, col, value) => {
+      const r = await sdb(table + '?' + col + '=eq.' + encodeURIComponent(value), { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ resolved_at: new Date().toISOString() }) });
+      if (!r.ok) throw new Error(await r.text());
+    };
+    const id = url.searchParams.get('id');
+    if (id && url.pathname === '/admin/resolve') await done('reports', 'rid', id);
+    if (id && url.pathname === '/admin/deleted') await done('delete_requests', 'user_id', id);
     res.writeHead(303, { Location: '/admin' });
     return res.end();
   }
 
   const reports = await makeCalls.db('reports?select=*&order=created_at.desc&limit=200');
   const button = (path, uid, label) => `<form method="post" action="/admin/${path}?uid=${encodeURIComponent(uid)}"><button>${label}</button></form>`;
-  const cards = reports.map(r => `<div class="card"><small>${esc(new Date(r.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }))} · ${Math.floor((Date.now() - Date.parse(r.created_at)) / 3600000)} ghante pehle</small><p>${esc(r.by_name)} ne <b>${esc(r.target_name)}</b> ko report kiya</p>${banned.has(r.target_uid)
+  const ist = t => esc(new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }));
+  const action = (path, id, label) => `<form method="post" action="/admin/${path}?id=${encodeURIComponent(id)}"><button>${label}</button></form>`;
+  const due = r => Date.parse(r.created_at) + (REASONS[r.reason] || REASONS.other)[1] * 3600000;
+  reports.sort((x, y) => !!x.resolved_at - !!y.resolved_at || due(x) - due(y));
+  const cards = reports.map(r => `<div class="card"><small>${ist(r.created_at)}</small><p>${esc(r.by_name)} ne <b>${esc(r.target_name)}</b> ko report kiya<br>${esc((REASONS[r.reason] || REASONS.other)[0])}</p>${r.resolved_at
+    ? '<small>Resolved: ' + ist(r.resolved_at) + '</small><br>'
+    : '<p>' + (Date.now() > due(r) ? '⚠️ DEADLINE NIKAL GAYI: ' : 'Action karo: ') + ist(due(r)) + '</p>' + action('resolve', r.rid, 'Resolved')}${banned.has(r.target_uid)
     ? '<span class="badge rejected">banned</span><br>' + button('unban', r.target_uid, 'Unban')
     : button('ban', r.target_uid, 'Ban karo')}</div>`).join('');
+  const dr = await sdb('delete_requests?resolved_at=is.null&select=*&order=created_at.asc');
+  const requests = dr.ok ? await dr.json() : [];
+  const deletes = requests.map(d => `<div class="card"><small>${ist(d.created_at)}</small><p>${esc(d.username)} (ID ${esc(d.user_id)}) account delete chahta hai</p>${action('deleted', d.user_id, 'Ho gaya')}</div>`).join('');
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(shell('<h1>Admin dashboard</h1>' + stats([['Online', users.size], ['Reports', reports.length], ['Banned', banned.size]]) +
-    `<div class="grid">${cards || 'Koi report nahi'}</div>`, 'admin', '/admin'));
+    `<div class="grid">${cards || 'Koi report nahi'}</div><h2>Delete requests</h2><div class="grid">${deletes || 'Koi request nahi'}</div>`, 'admin', '/admin'));
 }
 
 // restart ke baad bans aur blocks wapas load
@@ -552,6 +592,7 @@ http.createServer((req, res) => {
   }
 
   if (url.pathname === '/wallet') return walletRoute(req, res);
+  if (url.pathname === '/account/delete-request') return deleteRequest(req, res);
 
   if (buy(req, res, url, getSession(req))) return;
   if (payouts(req, res, url)) return;
@@ -714,7 +755,7 @@ Sitemap: ${SITE}/sitemap.xml
             t.uid
           );
 
-          makeCalls.db('reports', { reporter_uid: u.uid, target_uid: t.uid, by_name: u.name, target_name: t.name })
+          makeCalls.db('reports', { reporter_uid: u.uid, target_uid: t.uid, by_name: u.name, target_name: t.name, reason: Object.hasOwn(REASONS, m.reason) ? m.reason : 'other' })
             .catch(e => console.error('Report save:', e.message));
 
           blocked.add(key(u.uid, t.uid));
